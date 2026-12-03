@@ -9,7 +9,14 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icono-192.png">
 <link rel="apple-touch-icon" href="icono-192.png">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/componentes.css">
+<link rel="stylesheet" href="css/p-tareas.css">
+<link rel="stylesheet" href="css/p-grupos.css">
+<link rel="stylesheet" href="css/p-fase3.css">
 <link rel="stylesheet" href="estilos.css">
+<script>/* Modo oscuro antes de pintar (sin destello blanco); js/tema.mjs lo maneja después. */
+try{var t=localStorage.getItem('paso-a-paso-tema');if(t==='oscuro'||(t!=='claro'&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.setAttribute('data-tema','oscuro');document.documentElement.style.colorScheme='dark';}}catch(e){}</script>
 </head>
 <body>
 <!-- Iconos (dibujados aquí, sin internet) -->
@@ -48,6 +55,14 @@
   <symbol id="i-estratega" viewBox="0 0 24 24"><path d="M12 3.5l1.8 4.7 4.7 1.8-4.7 1.8L12 16.5l-1.8-4.7L5.5 10l4.7-1.8z"/><path d="M18 15.5l.8 2 2 .7-2 .8-.8 2-.7-2-2-.8 2-.7z"/></symbol>
   <symbol id="i-supervision" viewBox="0 0 24 24"><path d="M4 19.5h16"/><path d="M7 16v-4M12 16V7M17 16v-6.5"/></symbol>
   <symbol id="i-micro" viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></symbol>
+  <symbol id="i-refrescar" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5"/><path d="M19.5 4.5V9H15"/></symbol>
+  <symbol id="i-candado" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></symbol>
+  <symbol id="i-cerrar" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+  <symbol id="i-sello" viewBox="0 0 24 24"><circle cx="12" cy="9.5" r="5.5"/><path d="M9 14.2L7.5 20.5l4.5-2 4.5 2-1.5-6.3"/><path d="M10 9.6l1.5 1.5 2.7-2.9"/></symbol>
+  <symbol id="i-circulo" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/></symbol>
+  <symbol id="i-enfoque" viewBox="0 0 24 24"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/><circle cx="12" cy="12" r="2.5"/></symbol>
+  <symbol id="i-flecha" viewBox="0 0 24 24"><path d="M5 12h13M13 6.5l5.5 5.5-5.5 5.5"/></symbol>
+  <symbol id="i-lista-pasos" viewBox="0 0 24 24"><path d="M10 6.5h10M10 12h10M10 17.5h10"/><circle cx="5" cy="6.5" r="1.4"/><circle cx="5" cy="12" r="1.4"/><circle cx="5" cy="17.5" r="1.4"/></symbol>
 </svg>
 
 <div id="raiz"><noscript>Esta aplicación necesita JavaScript activado.</noscript></div>

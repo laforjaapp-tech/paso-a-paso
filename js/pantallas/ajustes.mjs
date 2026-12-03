@@ -5,6 +5,7 @@ import { qrSVG, secretoEnGrupos } from '../qr.mjs';
 import { NOMBRE_APP } from '../config.mjs';
 import { MESES } from '../util.mjs';
 import { el, fijo, avatarNodo, mensajeGrupo } from './grupos.mjs';
+import { OPCIONES_TEMA, temaElegido, elegirTema } from '../tema.mjs';
 
 export const VERSION_APP = '1.0.0';
 
@@ -91,10 +92,27 @@ export async function pintar(cont, app) {
       el('div', { style: 'min-width:0' }, el('h1', { style: 'font-size:1.35rem;overflow-wrap:anywhere' }, nombre || 'Sin nombre'),
         el('p', { style: 'overflow-wrap:anywhere' }, correo))),
     el('div', { class: 'seccion' }, el('div', { class: 'seccion-cab' }, el('h2', {}, 'Tu nombre')), formNombre, errNombre),
+    el('div', { class: 'seccion' }, el('div', { class: 'seccion-cab' }, el('h2', {}, 'Apariencia')), interruptorTema(),
+      el('p', { class: 'nota' }, 'Automático sigue lo que tenga el teléfono (claro de día, oscuro de noche si así lo configuraste).')),
     el('div', { class: 'seccion' }, el('div', { class: 'seccion-cab' }, el('h2', {}, 'Google Authenticator')), lugarAut),
     el('div', { class: 'seccion' }, el('div', { class: 'acciones-derecha' }, salir)),
     el('p', { class: 'nota centro-texto', style: 'margin-top:18px' }, `${NOMBRE_APP} · versión ${VERSION_APP}`));
   pintarAutenticador(lugarAut, app);
+}
+
+/** Automático / Claro / Oscuro (se guarda en este teléfono). */
+function interruptorTema() {
+  const actual = temaElegido();
+  const caja = el('div', { class: 'segmento tema', role: 'radiogroup', 'aria-label': 'Modo de color' });
+  for (const [k, v] of OPCIONES_TEMA) {
+    const b = el('button', { type: 'button', role: 'radio', 'aria-checked': String(k === actual), class: k === actual ? 'sel' : '' }, v);
+    b.onclick = () => {
+      elegirTema(k);
+      caja.querySelectorAll('button').forEach((x) => { const si = x === b; x.classList.toggle('sel', si); x.setAttribute('aria-checked', String(si)); });
+    };
+    caja.append(b);
+  }
+  return caja;
 }
 
 async function pintarAutenticador(lugar, app) {

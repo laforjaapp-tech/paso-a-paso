@@ -6,6 +6,11 @@ import { abrir as abrirCrear } from './crear.mjs';
 const PAGINA = 20;
 let filtro = 'todo';
 let espacioFiltro = '';
+// Foco que llega desde los indicadores de «Ahora» (vencidas, hoy, próximas, en progreso). Se quita con «Ver todo».
+const FOCOS = { vencidas: 'Vencidas', hoy: 'Para hoy', proximas: 'Próximas', en_progreso: 'En progreso' };
+let foco = null;
+/** Abre Tareas mostrando solo un grupo (o todo con `null`/'todo'). */
+export function enfocar(f) { foco = FOCOS[f] ? f : null; if (foco) filtro = 'todo'; }
 
 export async function pintar(cont, app) {
   const hoy = new Date();
@@ -19,9 +24,11 @@ export async function pintar(cont, app) {
       ${[['todo', 'Todo'], ['compartidas', 'Compartidas'], ['supervisas', 'Supervisas']].map(([k, v]) => `<button role="tab" aria-selected="${filtro === k}" class="${filtro === k ? 'sel' : ''}" data-filtro="${k}">${v}</button>`).join('')}
     </div>
     <div class="resumen"></div>
+    ${foco ? `<div class="foco-activo"><span>Mostrando: <b>${FOCOS[foco]}</b></span><button class="btn fantasma" data-quitar-foco>${ico('cerrar')}Ver todo</button></div>` : ''}
     <div class="lista-bandeja">${cargando()}</div>`;
 
-  cont.querySelectorAll('[data-filtro]').forEach((b) => { b.onclick = () => { filtro = b.dataset.filtro; pintar(cont, app); }; });
+  cont.querySelectorAll('[data-filtro]').forEach((b) => { b.onclick = () => { filtro = b.dataset.filtro; foco = null; pintar(cont, app); }; });
+  cont.querySelector('[data-quitar-foco]')?.addEventListener('click', () => { foco = null; pintar(cont, app); });
   const sel = cont.querySelector('[data-espacio]');
   if (sel) sel.onchange = () => { espacioFiltro = sel.value; pintar(cont, app); };
 
@@ -37,13 +44,17 @@ export async function pintar(cont, app) {
   if (c.proximas) partes.push(`<span><b>${c.proximas >= 200 ? '200+' : c.proximas}</b> próxima${c.proximas === 1 ? '' : 's'}</span>`);
   cont.querySelector('.resumen').innerHTML = partes.join('');
 
-  const grupos = filtro === 'todo'
+  const todos = [['vencidas', 'Vencidas', true], ['hoy', 'Hoy'], ['aprobaciones', 'Por aprobar'], ['proximas', 'Próximas'], ['completadas', 'Completadas']];
+  const grupos = foco === 'en_progreso' ? todos.filter(([g]) => g !== 'completadas' && g !== 'aprobaciones')
+    : foco ? todos.filter(([g]) => g === foco)
+    : filtro === 'todo'
     ? [['vencidas', 'Vencidas', true], ['hoy', 'Hoy'], ['aprobaciones', 'Por aprobar'], ['proximas', 'Próximas'], ['completadas', 'Completadas']]
     : [[filtro, filtro === 'compartidas' ? 'Compartidas' : 'Las que supervisas']];
   const bloques = [];
   for (const [g, titulo, roja] of grupos) {
     const lim = g === 'completadas' ? 5 : PAGINA;
     const r = await app.datos.bandeja(g, { filtros, limite: lim, ahora: hoy });
+    if (foco === 'en_progreso') r.filas = r.filas.filter((t) => t.estado === 'en_progreso');
     if (!r.filas.length) continue;
     bloques.push({ g, titulo, roja, r, lim });
   }
@@ -53,6 +64,7 @@ export async function pintar(cont, app) {
       compartidas: ['No tienes tareas compartidas', 'Son las que haces junto con otras personas de un grupo.'],
       supervisas: ['No supervisas ninguna tarea', 'Cuando te nombren supervisor de una tarea, la seguirás desde aquí.'],
     }[filtro];
+    if (foco) { lista.innerHTML = vacio('check', `Nada en «${FOCOS[foco]}»`, 'No tienes tareas en este grupo ahora mismo.', '<button class="btn sec" data-ver-todo>Ver todo</button>'); lista.querySelector('[data-ver-todo]').onclick = () => { foco = null; pintar(cont, app); }; return; }
     lista.innerHTML = vacio('hoy', textos[0], textos[1], filtro === 'todo' ? `<button class="btn prim" data-crear>${ico('mas')}Crear tarea</button>` : '');
     lista.querySelector('[data-crear]')?.addEventListener('click', () => abrirCrear(app, 'tarea'));
     return;
@@ -60,7 +72,7 @@ export async function pintar(cont, app) {
   lista.innerHTML = bloques.map((b) => seccion(b.titulo, null, filasDe(b.g, b.r.filas, espMap, hoy), {
     roja: b.roja, compacta: false,
     extra: b.g === 'proximas' ? '<a class="enlace" href="#calendario">Ver calendario</a>' : '',
-    pie: b.r.cursor ? `<div class="mas-paginas"><button class="btn sec" data-mas="${b.g}">Ver más</button></div>` : '',
+    pie: b.r.cursor && foco !== 'en_progreso' ? `<div class="mas-paginas"><button class="btn sec" data-mas="${b.g}">Ver más</button></div>` : '',
   })).join('');
 
   // Paginado: «Ver más» trae la siguiente página del mismo grupo.

@@ -6,9 +6,12 @@ const check = '<span><svg viewBox="0 0 24 24"><use href="#i-check"/></svg></span
 
 export const avatar = (id, nombre, chico = false) => `<span class="av a${tonoDe(id)}${chico ? ' chico' : ''}" title="${esc(nombre)}">${esc(iniciales(nombre))}</span>`;
 
+/** Estados: siempre color + icono + palabra (nunca solo color). */
+const ESTADO_EXTRA = { vencida: ['Vencida', 'e-venc'], en_aprobacion: ['Pendiente de aprobación', 'e-aprob'] };
+const ESTADO_ICONO = { 'e-pend': 'circulo', 'e-prog': 'play', 'e-esp': 'reloj', 'e-bloq': 'candado', 'e-comp': 'check', 'e-canc': 'cerrar', 'e-venc': 'aviso', 'e-aprob': 'sello' };
 export function chipEstado(estado) {
-  const [t, c] = ESTADO_TEXTO[estado] ?? [estado, 'e-pend'];
-  return `<span class="estado ${c}">${esc(t)}</span>`;
+  const [t, c] = ESTADO_TEXTO[estado] ?? ESTADO_EXTRA[estado] ?? [estado, 'e-pend'];
+  return `<span class="estado ${c}">${ico(ESTADO_ICONO[c] ?? 'circulo')}${esc(t)}</span>`;
 }
 export const barritas = '<i><b></b><b></b><b></b></i>';
 export function chipPrioridad(prioridad, conPalabra = '') {

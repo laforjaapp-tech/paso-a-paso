@@ -1,0 +1,120 @@
+/* Paso a Paso — TOKENS del sistema de diseño (única fuente de colores, letra, espacios, radios, sombras y movimiento).
+   Reglas: ningún color fijo fuera de este archivo; el modo oscuro solo cambia valores, nunca nombres.
+   Documentación: docs/07-sistema-de-diseno.md */
+
+:root{
+  /* ---------- Superficies y texto ---------- */
+  --fondo:#F4F6F9;            /* fondo general: gris frío muy claro */
+  --superficie:#FFFFFF;       /* listas, hojas, campos */
+  --superficie-2:#EDF0F4;     /* rellenos suaves, pistas, segmentos */
+  --superficie-3:#E3E7ED;     /* hover sobre superficie-2 */
+  --borde:#E0E4EA;            /* divisores */
+  --borde-fuerte:#C5CCD6;     /* contorno de campos y botones secundarios */
+  --texto:#17202C;            /* 15.9:1 sobre blanco */
+  --texto-2:#525D6E;          /* 6.6:1 — textos secundarios */
+  --texto-3:#646E7F;          /* 4.8:1 — metadatos pequeños (nunca para lo importante) */
+
+  /* ---------- Marco: azul noche (decisión del dueño) ---------- */
+  --primario:#23395B;         /* relleno de botón primario, logo, barra del teléfono */
+  --primario-hover:#1A2C47;
+  --primario-suave:#E5EAF2;   /* selección, fondos de acento */
+  --primario-texto:#23395B;   /* texto e iconos en color de marca sobre superficies */
+  --sobre-primario:#FFFFFF;
+  --foco:#3D6CB8;             /* anillo de foco del teclado */
+
+  /* ---------- Estados (texto / fondo). Siempre con icono y palabra, nunca solo color ---------- */
+  --pend:#4C5867;  --pend-f:#ECEFF3;   /* Pendiente */
+  --prog:#1C5E9E;  --prog-f:#E2ECF7;   /* En progreso */
+  --esp:#7E5300;   --esp-f:#FAF0DA;    /* En espera · advertencia */
+  --bloq:#6A44A0;  --bloq-f:#EEE8F7;   /* Bloqueada */
+  --comp:#1F6B45;  --comp-f:#E1F1E7;   /* Completada · éxito */
+  --canc:#5F656C;  --canc-f:#ECEDEE;   /* Cancelada */
+  --venc:#B0261E;  --venc-f:#FBE6E4;   /* Vencida · error · peligro */
+  --aprob:#0D6A70; --aprob-f:#DDF0F0;  /* Pendiente de aprobación */
+  --alta:#A3502C;  --estrat:#4659A0;   /* prioridad alta / estratégica (el Estratega) */
+  --estrat-f:#E8EBF7;
+
+  /* ---------- Categorías de tarea (barra izquierda + etiqueta; decisión del dueño) ---------- */
+  --c-trabajo:#1D5FA8; --c-casa:#A84B2A; --c-salud:#8A2846; --c-compras:#8F6200;
+  --c-familia:#7B4AA0; --c-comunidad:#0F7480; --c-pagos:#2E7D4F; --c-estudio:#3F51B5;
+
+  /* ---------- Espacios (punto de identificación) ---------- */
+  --esp-personal:#1F6B66; --esp-familia:#A84B2A; --esp-junta:#4B5FA8;
+
+  /* ---------- Avatares (fondo / letra) ---------- */
+  --av1:#DCEBE8; --av1-t:#174F4B; --av2:#F5E1D6; --av2-t:#7A3A1F; --av3:#E1E5F5; --av3-t:#33407A;
+  --av4:#F3EBCF; --av4-t:#6B4E00; --av5:#EDE3F3; --av5-t:#5A3A80;
+
+  /* ---------- Capas especiales ---------- */
+  --velo:rgba(14,20,30,.45);
+  --flotante:#17202C; --sobre-flotante:#FFFFFF;      /* aviso flotante */
+  --qr-fondo:#FFFFFF;                                 /* el QR se queda blanco en los dos modos */
+
+  /* ---------- Letra: 6 tamaños + 1 de exhibición (solo cronómetro y «Un paso a la vez») ---------- */
+  --letra:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Helvetica Neue",Arial,sans-serif;
+  --letra-mono:ui-monospace,"Cascadia Mono",Consolas,monospace;
+  --t-xs:.75rem;     /* 12 — contadores, marcas */
+  --t-sm:.875rem;    /* 14 — metadatos, notas, etiquetas */
+  --t-md:1rem;       /* 16 — texto y títulos de fila */
+  --t-lg:1.125rem;   /* 18 — subtítulos, título destacado */
+  --t-xl:1.5rem;     /* 24 — título de pantalla (celular) */
+  --t-2xl:2rem;      /* 32 — título de pantalla (PC) y título en enfoque */
+  --t-display:clamp(2.5rem,6vw,3.5rem);
+  --p-normal:400; --p-media:500; --p-semi:600; --p-fuerte:700;
+  --alto-linea:1.45; --alto-titulo:1.2;
+
+  /* ---------- Espacios: escala de 4 ---------- */
+  --e-1:4px; --e-2:8px; --e-3:12px; --e-4:16px; --e-5:20px; --e-6:24px; --e-8:32px; --e-10:40px; --e-12:48px;
+
+  /* ---------- Radios (todo redondeado; nada cuadrado) ---------- */
+  --r-1:6px; --r-2:10px; --r-3:14px; --r-4:20px; --r-pildora:999px;
+
+  /* ---------- Sombras (pocas y suaves: la jerarquía la dan el espacio y la letra) ---------- */
+  --sombra-1:0 1px 2px rgba(23,32,44,.06);
+  --sombra-2:0 1px 2px rgba(23,32,44,.05),0 6px 18px rgba(23,32,44,.07);
+  --sombra-3:0 12px 36px rgba(23,32,44,.20);
+
+  /* ---------- Medidas ---------- */
+  --toque:44px;              /* área mínima tocable */
+  --ancho-lectura:680px;     /* columna centrada (enfoque, formularios) */
+  --ancho-nav:200px;         /* barra lateral en PC (decisión del dueño) */
+
+  /* ---------- Movimiento ---------- */
+  --mov-rapido:120ms; --mov:200ms; --curva:cubic-bezier(.2,.7,.2,1);
+
+  /* ---------- Capas ---------- */
+  --z-nav:6; --z-fab:7; --z-velo:8; --z-hoja:9; --z-red:15; --z-aviso:20;
+}
+
+/* ---------- Modo oscuro: el mismo azul noche, de noche ---------- */
+:root[data-tema="oscuro"]{
+  --fondo:#0E131B; --superficie:#151C26; --superficie-2:#1D2531; --superficie-3:#27303D;
+  --borde:#273140; --borde-fuerte:#3A4659;
+  --texto:#E8ECF2; --texto-2:#A7B1C0; --texto-3:#8E99AA;
+  --primario:#34548A; --primario-hover:#3E62A0; --primario-suave:#1E2B42; --primario-texto:#A9C2EA; --sobre-primario:#FFFFFF;
+  --foco:#8FB2EE;
+  --pend:#B4BFCC; --pend-f:#232C37;
+  --prog:#8DBDF0; --prog-f:#1A2B3F;
+  --esp:#E8C273;  --esp-f:#352B14;
+  --bloq:#C6AEF0; --bloq-f:#2B2340;
+  --comp:#86D3A6; --comp-f:#173126;
+  --canc:#A3A8AD; --canc-f:#262A2F;
+  --venc:#F2A097; --venc-f:#3B1D1B;
+  --aprob:#7FD0D4; --aprob-f:#14302F;
+  --alta:#E59A76; --estrat:#A3B1F2; --estrat-f:#212742;
+  --c-trabajo:#8DBDF0; --c-casa:#E59A76; --c-salud:#F08AA8; --c-compras:#E8C273;
+  --c-familia:#C6AEF0; --c-comunidad:#7FD3DA; --c-pagos:#86D3A6; --c-estudio:#A9B4F5;
+  --esp-personal:#7FC9C0; --esp-familia:#E59A76; --esp-junta:#A3B1F2;
+  --av1:#21403C; --av1-t:#BFE6E0; --av2:#43291D; --av2-t:#F3C9B4; --av3:#262E4D; --av3-t:#CBD3F7;
+  --av4:#3D3313; --av4-t:#F0DC9C; --av5:#352744; --av5-t:#DCC8F2;
+  --velo:rgba(0,0,0,.6);
+  --flotante:#E8ECF2; --sobre-flotante:#0E131B;
+  --sombra-1:0 1px 2px rgba(0,0,0,.35);
+  --sombra-2:0 1px 2px rgba(0,0,0,.3),0 6px 18px rgba(0,0,0,.3);
+  --sombra-3:0 12px 36px rgba(0,0,0,.55);
+  color-scheme:dark;
+}
+
+@media (prefers-reduced-motion:reduce){
+  :root{--mov-rapido:0ms;--mov:0ms}
+}

@@ -94,7 +94,41 @@ export function tonoDe(id) {
 export const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 
 // ───────────── Ids ─────────────
-export const nuevoId = () => globalThis.crypto.randomUUID();
+let ultimoMs = 0;
+let contador = 0;
+/**
+ * UUIDv7 (RFC 9562): los primeros 48 bits son la hora en milisegundos, así los ids hechos en el teléfono
+ * quedan en orden de creación (la cola sin conexión se envía en ese orden). Dentro del mismo milisegundo
+ * un contador de 12 bits mantiene el orden estricto.
+ */
+export function uuidV7(ms = Date.now()) {
+  if (ms <= ultimoMs) {
+    ms = ultimoMs;
+    contador += 1;
+    if (contador > 0xfff) { ms += 1; contador = 0; }
+  } else {
+    contador = globalThis.crypto.getRandomValues(new Uint16Array(1))[0] & 0x7ff; // deja espacio para seguir contando
+  }
+  ultimoMs = ms;
+  const b = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  let t = ms;
+  for (let i = 5; i >= 0; i--) { b[i] = t % 256; t = Math.floor(t / 256); }
+  b[6] = 0x70 | ((contador >> 8) & 0x0f);   // versión 7 + 4 bits altos del contador
+  b[7] = contador & 0xff;
+  b[8] = (b[8] & 0x3f) | 0x80;               // variante RFC
+  const x = [...b].map((n) => n.toString(16).padStart(2, '0')).join('');
+  return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`;
+}
+/** Id nuevo hecho en el teléfono (UUIDv7, ordenado por hora). */
+export const nuevoId = () => uuidV7();
+
+/** ¿El error es por falta de internet (no un «no» del servidor)? */
+export function esErrorDeRed(e) {
+  if (!e) return false;
+  if (e.sinRed) return true;
+  const m = String(e.message ?? e ?? '');
+  return /Failed to fetch|NetworkError|Load failed|FetchError|fetch failed|ERR_INTERNET|ERR_NETWORK|network ?error|Network request failed/i.test(m);
+}
 
 /** uuid estable a partir de un texto (SHA-256): la misma propuesta del motor = el mismo id en el servidor. */
 export async function uuidDesdeTexto(texto) {

@@ -15,6 +15,8 @@ import * as grupos from './pantallas/grupos.mjs';
 import * as ajustes from './pantallas/ajustes.mjs';
 import * as invitacion from './pantallas/invitacion.mjs';
 import * as listas from './pantallas/listas.mjs';
+import * as sincronizar from './sincronizar.mjs';
+import { seguirAlTelefono } from './tema.mjs';
 
 const raiz = document.getElementById('raiz');
 const esPC = window.matchMedia('(min-width:1024px)');
@@ -22,7 +24,8 @@ const esPC = window.matchMedia('(min-width:1024px)');
 // Qué pantalla abre cada dirección y qué botón de la barra queda marcado.
 const RUTAS = {
   centro: { m: centro, nav: 'centro' },
-  ejecucion: { m: ejecucion, nav: 'centro', detalle: true, base: 'centro' },
+  // En curso: «Enfoque centrado», la tarea sola a pantalla completa (en PC tampoco se divide la pantalla).
+  ejecucion: { m: ejecucion, nav: 'centro', param: true, enfoque: true },
   tareas: { m: tareas, nav: 'tareas' },
   calendario: { m: calendario, nav: 'tareas', navPC: 'calendario' },
   tarea: { m: detalle, nav: 'tareas', detalle: true, base: 'tareas' },
@@ -55,9 +58,11 @@ const app = {
   /** Algo cambió: se vuelve a leer lo necesario la próxima vez. */
   async cambio({ espacios = false } = {}) {
     app._motor = null;
-    if (espacios) { app.espacios = await datos.misEspacios(); pintarEspaciosNav(); }
+    if (espacios) { app.espacios = await datos.misEspacios(); pintarEspaciosNav(); sincronizar.actualizarCanales(); }
     refrescarGlobo();
   },
+  /** Vuelve a pintar la pantalla abierta con datos nuevos, sin «Cargando…» ni saltos (tiempo real). */
+  refrescar: () => refrescarSilencioso(),
   espaciosPorId: () => new Map(app.espacios.map((e) => [e.id, e])),
   mostrar: () => mostrar(),
 };
@@ -148,6 +153,7 @@ async function pintarEn(id, modulo, param) {
 
 async function mostrar() {
   if (!datos.miId()) return;
+  generacion++;
   const [nombre, ...resto] = (location.hash || '#centro').slice(1).split('/');
   const param = resto.join('/') || null;
   if (nombre === 'unirse') { location.replace(`#invitacion/${param ?? ''}`); return; } // enlaces viejos
@@ -155,8 +161,10 @@ async function mostrar() {
   const r = RUTAS[nombre] ?? RUTAS.centro;
   const mod = r.m;
   const pc = esPC.matches;
-  document.body.classList.toggle('sin-nav', !pc && Boolean(r.detalle));
-  document.body.classList.toggle('sin-fab', !pc && Boolean(r.detalle));
+  document.body.classList.toggle('sin-nav', Boolean(r.enfoque) || (!pc && Boolean(r.detalle)));
+  document.body.classList.toggle('sin-fab', Boolean(r.enfoque) || (!pc && Boolean(r.detalle)));
+  document.body.classList.toggle('enfoque', Boolean(r.enfoque));
+  document.body.dataset.ruta = RUTAS[nombre] ? nombre : 'centro';
   document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('sel', a.dataset.nav === (pc ? r.navPC ?? r.nav : r.nav)));
   cerrarHoja();
 
@@ -175,21 +183,67 @@ async function mostrar() {
   nuevoContenedor('lateral');
   window.scrollTo(0, 0);
   await pintarEn('principal', mod, r.param || r.detalle ? param : null);
-  if (pc && nombre === 'centro') mostrarLateralCentro();
 }
-/** En PC, junto al Centro se ve la tarea recomendada lista para empezar (si hay). */
-function mostrarLateralCentro() {
-  const id = document.querySelector('#principal [data-recomendada]')?.dataset.recomendada;
-  if (!id) return;
-  document.body.classList.add('con-lateral');
-  pintarEn('lateral', ejecucion, id);
+// ───────────────────────────── Refresco sin parpadeos (tiempo real) ─────────────────────────────
+// La pantalla nueva se arma escondida al lado de la vieja y se cambia de un golpe cuando está lista,
+// conservando el lugar donde la persona estaba leyendo. No se refresca mientras escribe o tiene una hoja abierta.
+let generacion = 0;            // sube en cada navegación: un refresco viejo nunca pisa una pantalla nueva
+let refrescoPendiente = false;
+const NO_REFRESCAR = new Set(['ajustes', 'invitacion']);
+function ocupado() {
+  if (document.body.classList.contains('hoja-abierta')) return true;
+  const a = document.activeElement;
+  if (a?.matches?.('input, textarea, select') && a.closest('#principal, #lateral')) return true;
+  return Boolean(document.querySelector('#principal .respuesta-orden')?.children.length); // respuesta del Estratega a la vista
 }
+async function refrescarSilencioso() {
+  if (!datos.miId() || !document.getElementById('principal')) return;
+  if (ocupado()) { refrescoPendiente = true; return; }
+  refrescoPendiente = false;
+  const gen = generacion;
+  const [nombre, ...resto] = (location.hash || '#centro').slice(1).split('/');
+  if (NO_REFRESCAR.has(nombre)) return;
+  const param = resto.join('/') || null;
+  const r = RUTAS[nombre] ?? RUTAS.centro;
+  const pc = esPC.matches;
+  if (pc && r.detalle) {
+    if (vista.base) await pintarEnSilencio('principal', RUTAS[vista.base].m, null, gen);
+    if (gen === generacion) await pintarEnSilencio('lateral', r.m, param, gen);
+    marcarSeleccion(param);
+    return;
+  }
+  await pintarEnSilencio('principal', r.m, r.param || r.detalle ? param : null, gen);
+}
+async function pintarEnSilencio(id, modulo, param, gen) {
+  const viejo = document.getElementById(id);
+  if (!viejo) return;
+  const nuevo = viejo.cloneNode(false);
+  nuevo.hidden = true;
+  viejo.after(nuevo);
+  try {
+    await (modulo.mostrar ?? modulo.pintar)(nuevo, app, param);
+  } catch { nuevo.remove(); return; } // si falla, se queda lo que se veía
+  if (gen !== generacion || !viejo.isConnected || ocupado()) { nuevo.remove(); if (gen === generacion) refrescoPendiente = true; return; }
+  const y = window.scrollY;
+  const arriba = viejo.scrollTop;
+  viejo.remove();
+  nuevo.hidden = false;
+  nuevo.scrollTop = arriba;
+  window.scrollTo(0, y);
+}
+function marcarSeleccion(param) {
+  document.querySelectorAll('#principal .fila.sel, #principal .fila-c.sel').forEach((f) => f.classList.remove('sel'));
+  document.querySelectorAll(`#principal [data-ir="tarea/${CSS.escape(param ?? '')}"]`).forEach((f) => f.classList.add('sel'));
+}
+setInterval(() => { if (refrescoPendiente && document.visibilityState === 'visible' && !ocupado()) refrescarSilencioso(); }, 3000);
+
 
 // ───────────────────────────── Eventos generales ─────────────────────────────
 document.addEventListener('click', (ev) => {
   const t = ev.target;
   if (t.closest('[data-cerrar-hoja]')) { cerrarHoja(); return; }
   if (t.closest('[data-abrir-crear]')) { crear.abrir(app); return; }
+  if (t.closest('.nav [data-nav]')) tareas.enfocar(null); // desde la barra, Tareas se abre completa
   if (t.closest('button, a, input, select, textarea, label, summary')) return;
   const fila = t.closest('[data-ir]');
   if (fila) app.ir(fila.dataset.ir);
@@ -199,7 +253,7 @@ document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Enter' && ev.target.matches?.('[data-ir][tabindex]')) app.ir(ev.target.dataset.ir);
 });
 window.addEventListener('hashchange', () => { app._anterior = true; mostrar(); });
-esPC.addEventListener?.('change', () => { vista = { base: null, lateral: null }; mostrar(); });
+esPC.addEventListener?.('change', () => { vista = { base: null, lateral: null }; if (document.getElementById('principal')) mostrar(); });
 
 // ───────────────────────────── Arranque ─────────────────────────────
 async function entrarALaApp() {
@@ -213,9 +267,10 @@ async function entrarALaApp() {
   const actual = invitacion.tokenDeRuta(location.hash);
   if (actual || !invitacion.retomarPendiente(app)) await mostrar();
   refrescarGlobo();
+  sincronizar.iniciar(app);
 }
 app.entrar = entrarALaApp;
-app.alSalir = () => { app._motor = null; app.perfil = null; app.usuario = null; location.hash = ''; entrada.pintar(raiz, app); };
+app.alSalir = () => { sincronizar.detener(); app._motor = null; app.perfil = null; app.usuario = null; location.hash = ''; entrada.pintar(raiz, app); };
 
 function avisoConfiguracion(texto) {
   raiz.innerHTML = `<div class="entrada"><div class="entrada-caja">
@@ -226,6 +281,7 @@ function avisoConfiguracion(texto) {
 }
 
 async function arrancar() {
+  seguirAlTelefono();
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }

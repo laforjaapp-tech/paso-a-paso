@@ -1,78 +1,139 @@
 // Ahora — Centro de Ejecución (pantalla principal): «¿Qué debo hacer ahora?» con el motor ESTRATEGA.
-import { ico, filaCentro, seccion, vacio, chipNivel, colorCat, cargando } from '../componentes.mjs';
+// Orden de lectura (jerarquía): A) saludo y jornada · B) la acción principal · C) indicadores pequeños
+// · D) lista de ejecución (Primero / Después / Bloqueadas / Para delegar / Por aprobar) · E) avance.
+import { ico, filaCentro, seccion, vacio, chipNivel, colorCat, cargando, miniMedidor } from '../componentes.mjs';
 import { esc, fechaLarga, minutosTexto, textoVence, plural } from '../util.mjs';
 import { calcularCentro, responderOrden } from '../estratega-app.mjs';
 import { tarjetaPropuesta } from '../propuesta-ui.mjs';
 import { abrir as abrirCrear } from './crear.mjs';
+import { enfocar as enfocarTareas } from './tareas.mjs';
 
 const saludoHora = (d) => (d.getHours() < 12 ? 'Buenos días' : d.getHours() < 19 ? 'Buenas tardes' : 'Buenas noches');
+const ABIERTA = new Set(['pendiente', 'en_progreso', 'en_espera', 'bloqueada']);
 
 export async function pintar(cont, app) {
   const hoy = new Date();
   const nombre = (app.perfil?.nombre ?? '').split(/\s+/)[0];
-  cont.innerHTML = `<header class="cabeza"><div class="titulos"><p class="fecha">${esc(fechaLarga(hoy))}</p>
-      <h1>${esc(saludoHora(hoy))}${nombre ? `, ${esc(nombre)}` : ''}</h1></div>${app.botonPerfil()}</header>
-    <div class="cuerpo-centro">${cargando('El Estratega está revisando tus pendientes…')}</div>`;
+  cont.innerHTML = `<div class="pagina-ahora">
+    <header class="cabeza cabeza-ahora"><div class="titulos"><p class="fecha">${esc(fechaLarga(hoy))}</p>
+      <h1>${esc(saludoHora(hoy))}${nombre ? `, ${esc(nombre)}` : ''}</h1><p class="resumen-dia"></p></div>
+      <button class="btn suave btn-estratega" type="button" data-estratega aria-label="Estratega" aria-expanded="false" aria-controls="panel-estratega" hidden>${ico('estratega')}<span>Estratega</span></button>
+      ${app.botonPerfil()}</header>
+    <div class="cuerpo-centro">${cargando('El Estratega está revisando tus pendientes…')}</div></div>`;
   const estado = await app.estadoMotor();
   const c = calcularCentro(estado, hoy);
+  let cuentas = {};
+  try { cuentas = await app.datos.conteos(hoy); } catch { /* sin conexión y sin copia: se usan las del motor */ }
   const cuerpo = cont.querySelector('.cuerpo-centro');
   const total = c.resumen.pendientes;
+  const resumenDia = cont.querySelector('.resumen-dia');
 
-  const orden = `<form class="agregar orden" role="search" aria-label="Dile al Estratega">
-      ${ico('estratega', 'style="color:var(--estrat)"')}
-      <input name="orden" type="text" placeholder="Dile al Estratega… (p. ej. «tengo 2 horas»)" aria-label="Dile al Estratega" autocomplete="off">
-      ${'webkitSpeechRecognition' in window || 'SpeechRecognition' in window ? `<button class="btn-icono" type="button" data-voz aria-label="Dictar">${ico('micro')}</button>` : ''}
-      <button class="btn suave" type="submit">${ico('enviar')}<span class="solo-ancho">Decir</span></button></form>
-    <div class="respuesta-orden" aria-live="polite"></div>`;
-
+  // ── Vacío: invita a empezar, sin datos inventados ──
   if (!estado.tareas.length && !c.porAprobar.length) {
-    cuerpo.innerHTML = `<p class="saludo">Tu espacio está listo y vacío, para que pongas lo tuyo.</p>
-      ${vacio('brujula', 'Empieza por tu primera tarea', 'Escribe algo que tengas que hacer. El Estratega te dirá qué hacer primero y te guiará paso a paso.',
-        `<button class="btn prim" data-crear>${ico('mas')}Crear mi primera tarea</button>`)}
-      <div class="atajos-vacio"><a class="btn sec" href="#grupos">${ico('grupos')}Crear o unirme a un grupo</a></div>`;
+    resumenDia.textContent = 'Tu espacio está listo para que pongas lo tuyo.';
+    cuerpo.innerHTML = `${vacio('brujula', 'Empieza por tu primera tarea', 'Escribe algo que tengas que hacer. El Estratega te dirá qué hacer primero y te guiará paso a paso.',
+      `<button class="btn prim" data-crear>${ico('mas')}Crear mi primera tarea</button><a class="btn sec" href="#grupos">${ico('grupos')}Crear o unirme a un grupo</a>`)}`;
     cuerpo.querySelector('[data-crear]').onclick = () => abrirCrear(app, 'tarea');
     return;
   }
 
+  // ── A) Jornada en una línea + acceso al Estratega ──
+  const vencidas = cuentas.vencidas ?? c.resumen.atrasadas;
+  resumenDia.innerHTML = `Tienes <b>${esc(plural(total, 'pendiente', 'pendientes'))}</b>${vencidas ? ` y <b class="rojo">${esc(plural(vencidas, 'vencida', 'vencidas'))}</b>` : ''}. Vamos una por una.`;
+  const btnEstratega = cont.querySelector('[data-estratega]');
+  btnEstratega.hidden = false;
+
+  // ── B) Acción principal ──
   const rec = c.recomendada;
   const recHTML = rec ? (() => {
     const { attr, chip } = colorCat(rec.tarea);
     const v = textoVence(rec.tarea.fechaLimite, rec.tarea.hora, hoy);
     const esp = app.espaciosPorId().get(rec.tarea.espacioId);
-    return `<div class="recomendada" ${attr} data-recomendada="${esc(rec.tarea.id)}">
+    return `<article class="recomendada" ${attr} data-recomendada="${esc(rec.tarea.id)}">
       <p class="rec-etq">Empieza por esta</p>
-      <div class="rec-titulo">${esc(rec.tarea.titulo)}</div>
+      <h3 class="rec-titulo">${esc(rec.tarea.titulo)}</h3>
       <p class="rec-porque">${ico('idea')}<span>${esc(rec.porque)}</span></p>
       <div class="meta">${chip}${esp && !esp.esPersonal ? `<span class="punto">${esc(esp.nombre)}</span>` : ''}${chipNivel(rec.nivel)}
-        ${v.texto ? `<span class="${v.vencida ? 'rojo' : ''}">${esc(v.texto)}</span>` : ''}<span>${esc(minutosTexto(rec.minutos))}</span></div>
-      <div class="rec-acciones"><a class="btn sec" href="#tarea/${esc(rec.tarea.id)}">Ver</a>
-        <a class="btn prim" href="#ejecucion/${esc(rec.tarea.id)}">${ico('play')}Comenzar tarea</a></div></div>`;
-  })() : `<div class="recomendada"><p class="rec-etq">Por ahora</p><div class="rec-titulo">${esc(c.porqueSinTarea ?? 'Nada pendiente')}</div></div>`;
+        ${v.texto ? `<span class="${v.vencida ? 'rojo' : ''}">${esc(v.texto)}</span>` : ''}<span>${ico('reloj')}${esc(minutosTexto(rec.minutos))}</span></div>
+      <div class="rec-acciones"><a class="btn sec" href="#tarea/${esc(rec.tarea.id)}">Ver detalle</a>
+        <a class="btn prim grande" href="#ejecucion/${esc(rec.tarea.id)}">${ico('play')}Comenzar</a></div></article>`;
+  })() : `<article class="recomendada sin-tarea"><p class="rec-etq">Por ahora</p><h3 class="rec-titulo">${esc(c.porqueSinTarea ?? 'Nada pendiente')}</h3>
+      <div class="rec-acciones"><button class="btn sec" data-crear>${ico('mas')}Crear tarea</button></div></article>`;
 
+  // ── C) Indicadores pequeños que llevan a la lista filtrada ──
+  const yo = estado.usuarioId;
+  const enProgreso = estado.tareas.filter((t) => t.estado === 'en_progreso' && (t.esMia || t.responsables?.includes(yo))).length;
+  const indicadores = [
+    ['todo', 'Pendientes', total],
+    ['vencidas', 'Vencidas', vencidas, 'rojo'],
+    ['hoy', 'Para hoy', cuentas.hoy ?? 0],
+    ['proximas', 'Próximas', cuentas.proximas >= 200 ? '200+' : (cuentas.proximas ?? 0)],
+    ['en_progreso', 'En progreso', enProgreso],
+  ].map(([foco, texto, n, tono]) => `<a class="indicador${n ? '' : ' cero'}${n && tono ? ` ${tono}` : ''}" href="#tareas" data-foco="${foco}"><b>${esc(String(n))}</b><span>${texto}</span></a>`).join('');
+
+  // ── D) Lista de ejecución ──
   const sec = (titulo, filas, opts) => (filas.length ? seccion(titulo, filas.length, filas.join(''), opts) : '');
-  const despues = c.despues.map((f) => filaCentro(f));
-  const prioritarias = c.prioritarias.map((f) => {
+  const comenzar = (t) => `<a class="btn-icono comenzar" href="#ejecucion/${esc(t.id)}" aria-label="Comenzar «${esc(t.titulo)}»" title="Comenzar">${ico('play')}</a>`;
+  const conDuracion = (f) => (f.minutos ? `<span>${esc(minutosTexto(f.minutos))}</span>` : '');
+  const primero = c.despues.map((f) => filaCentro(f, { meta: conDuracion(f), derecha: comenzar(f.tarea) }));
+  const vistos = new Set();
+  const despues = [...c.prioritarias, ...c.porVencer].filter((f) => !vistos.has(f.tarea.id) && vistos.add(f.tarea.id)).map((f) => {
     const v = textoVence(f.tarea.fechaLimite, f.tarea.hora, hoy);
-    return filaCentro(f, { meta: `${chipNivel(f.nivel)}${v.texto ? `<span class="${v.vencida ? 'rojo' : ''}">${esc(v.texto)}</span>` : ''}` });
+    return filaCentro(f, { meta: `${chipNivel(f.nivel)}${v.texto ? `<span class="${v.vencida ? 'rojo' : ''}">${esc(v.texto)}</span>` : ''}${conDuracion(f)}` });
   });
-  const porVencer = c.porVencer.map((f) => filaCentro(f, { meta: `<span>${esc(textoVence(f.tarea.fechaLimite, f.tarea.hora, hoy).texto)}</span>` }));
-  const bloqueadas = c.bloqueadas.map((f) => filaCentro(f, { meta: `<span class="estado e-bloq">${esc(f.razon)}</span>`, derecha: `<a class="btn sec" href="#tarea/${esc(f.tarea.id)}">Ver</a>` }));
+  const bloqueadas = c.bloqueadas.map((f) => filaCentro(f, { meta: `<span class="estado e-bloq">${ico('candado')}${esc(f.razon)}</span>`, derecha: `<a class="btn sec" href="#tarea/${esc(f.tarea.id)}">Ver</a>` }));
   const delegar = c.paraDelegar.map((d, n) => filaCentro({ tarea: d.tarea }, {
     meta: `<span>Sugerido: ${esc(d.persona.nombre)}${d.persona.razones?.[0] ? ` · ${esc(d.persona.razones[0].replace(/^«[^»]*» → [^:]*: /, ''))}` : ''}</span>`,
     derecha: `<button class="btn suave" data-delegar="${n}">Delegar</button>`,
   }));
-  const aprobar = c.porAprobar.map((t) => filaCentro({ tarea: { ...t, id: t.tareaId } }, { meta: '<span>Pide tu visto bueno</span>', derecha: `<a class="btn sec" href="#tarea/${esc(t.tareaId)}">Revisar</a>` }));
+  const aprobar = c.porAprobar.map((t) => filaCentro({ tarea: { ...t, id: t.tareaId } }, { meta: `<span class="estado e-aprob">${ico('sello')}Pide tu visto bueno</span>`, derecha: `<a class="btn sec" href="#tarea/${esc(t.tareaId)}">Revisar</a>` }));
+  const lista = [sec('Primero', primero), sec('Después', despues), sec('Bloqueadas', bloqueadas), sec('Para delegar', delegar), sec('Por aprobar', aprobar, { roja: false })].join('');
 
-  cuerpo.innerHTML = `<p class="saludo">Tienes <b>${esc(plural(total, 'pendiente', 'pendientes'))}</b>${c.resumen.atrasadas ? ` y <b class="rojo">${c.resumen.atrasadas} atrasada${c.resumen.atrasadas === 1 ? '' : 's'}</b>` : ''}. Vamos una por una.</p>
-    ${orden}
-    <div class="ahora"><button class="btn prim btn-ahora" data-ahora>${ico('brujula')}¿Qué debo hacer ahora?</button>${recHTML}
-      ${c.avisos.length ? `<p class="nota-aviso">${ico('aviso')}<span>${esc(c.avisos[0])}</span></p>` : ''}</div>
-    ${sec('Después', despues)}
-    ${sec('Prioritarias', prioritarias)}
-    ${sec('Por vencer', porVencer)}
-    ${sec('Bloqueadas', bloqueadas)}
-    ${sec('Para delegar', delegar)}
-    ${sec('Por aprobar', aprobar)}`;
+  // ── E) Avance (lo que existe en los datos: tareas con pasos o partes) ──
+  const avance = estado.tareas.filter((t) => ABIERTA.has(t.estado) && (t.esMia || t.responsables?.includes(yo)))
+    .map((t) => {
+      const total = t.pasos?.length || t.partesTotal || 0;
+      const hechas = t.pasos?.length ? t.pasos.filter((p) => p.hecho).length : (t.partesHechas ?? 0);
+      return { t, total, hechas, pct: total ? Math.round((hechas / total) * 100) : 0 };
+    })
+    .filter((x) => x.total).sort((a, b) => b.pct - a.pct).slice(0, 5);
+  const avanceHTML = avance.length
+    ? `<div class="grupo-filas">${avance.map(({ t, total, hechas, pct }) => {
+      const { attr } = colorCat(t);
+      return `<div class="fila-avance" ${attr} data-ir="tarea/${esc(t.id)}" tabindex="0" role="link"><div class="titulo">${esc(t.titulo)}</div>${miniMedidor(hechas, total, pct)}</div>`;
+    }).join('')}</div>`
+    : vacio('supervision', 'Sin avance que medir todavía', 'Divide una tarea en pasos y aquí verás cuánto le falta a cada una.');
+
+  cuerpo.innerHTML = `
+    <div class="panel-estratega" id="panel-estratega" hidden>
+      <form class="agregar orden" role="search" aria-label="Dile al Estratega">
+        ${ico('estratega')}
+        <input name="orden" type="text" placeholder="Dile al Estratega… (p. ej. «tengo 2 horas»)" aria-label="Dile al Estratega" autocomplete="off">
+        ${'webkitSpeechRecognition' in window || 'SpeechRecognition' in window ? `<button class="btn-icono" type="button" data-voz aria-label="Dictar">${ico('micro')}</button>` : ''}
+        <button class="btn suave" type="submit">${ico('enviar')}<span class="solo-ancho">Decir</span></button></form>
+      <div class="respuesta-orden" aria-live="polite"></div></div>
+    <div class="rejilla-ahora">
+      <section class="ahora" aria-labelledby="t-ahora">
+        <div class="ahora-cab"><h2 id="t-ahora">¿Qué debo hacer ahora?</h2>
+          <button class="btn fantasma" type="button" data-ahora>${ico('refrescar')}<span class="solo-ancho">Volver a preguntar</span></button></div>
+        ${recHTML}
+        ${c.avisos.length ? `<p class="nota-aviso">${ico('aviso')}<span>${esc(c.avisos[0])}</span></p>` : ''}
+      </section>
+      <nav class="indicadores" aria-label="Resumen de actividad">${indicadores}</nav>
+      <div class="lista-ejecucion">${lista || vacio('check', 'Nada más en la fila', 'Cuando termines la recomendada, aquí verás lo que sigue.').replace('class="vacio"', 'class="vacio chico"')}</div>
+      <section class="avance" aria-labelledby="t-avance"><div class="seccion-cab"><h2 id="t-avance">Avance</h2></div>
+        ${avanceHTML.replace('class="vacio"', 'class="vacio chico"')}</section>
+    </div>`;
+
+  // Estratega: se abre desde el encabezado.
+  const panel = cuerpo.querySelector('.panel-estratega');
+  const abrirEstratega = (abrir = panel.hidden) => {
+    panel.hidden = !abrir;
+    btnEstratega.setAttribute('aria-expanded', String(abrir));
+    btnEstratega.classList.toggle('activo', abrir);
+    if (abrir) panel.querySelector('input').focus();
+  };
+  btnEstratega.onclick = () => abrirEstratega();
 
   // «¿Qué debo hacer ahora?»: vuelve a preguntar al motor con los datos más nuevos.
   cuerpo.querySelector('[data-ahora]').onclick = async () => {
@@ -80,6 +141,8 @@ export async function pintar(cont, app) {
     await pintar(cont, app);
     cont.querySelector('.recomendada')?.classList.add('resaltar');
   };
+  cuerpo.querySelector('[data-crear]')?.addEventListener('click', () => abrirCrear(app, 'tarea'));
+  cuerpo.querySelectorAll('[data-foco]').forEach((a) => { a.onclick = () => enfocarTareas(a.dataset.foco); });
   cuerpo.querySelectorAll('[data-delegar]').forEach((b) => {
     b.onclick = () => {
       const d = c.paraDelegar[+b.dataset.delegar];
@@ -91,15 +154,16 @@ export async function pintar(cont, app) {
       });
     };
   });
-  conectarOrden(cuerpo, app, estado, cont);
+  conectarOrden(cuerpo, app, estado, cont, () => abrirEstratega(true));
 }
 
 /** Campo «Dile al Estratega…»: entiende la orden y muestra la respuesta; si trae propuesta, se decide aquí. */
-function conectarOrden(cuerpo, app, estado, cont) {
+function conectarOrden(cuerpo, app, estado, cont, mostrarPanel) {
   const f = cuerpo.querySelector('form.orden');
   const salida = cuerpo.querySelector('.respuesta-orden');
   const responder = (texto) => {
     if (!texto.trim()) return;
+    if (cuerpo.querySelector('.panel-estratega').hidden) mostrarPanel();
     const r = responderOrden(estado, texto, new Date());
     salida.innerHTML = `<div class="estratega respuesta"><div class="cab">${ico('estratega')}${esc(r.titulo)}</div>
       ${r.lineas.map((l) => `<p>${esc(l)}</p>`).join('')}

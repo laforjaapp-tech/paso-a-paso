@@ -1,12 +1,17 @@
-// En curso: pasos marcables, medidor de %, cronómetro real (sesiones_trabajo) contra el estimado,
-// Pausar / Continuar / Terminar. La tarea NUNCA se cierra sola: Terminar se activa al 100 % (o con permiso).
-import { ico, medidor, vacio, cargando, colorCat } from '../componentes.mjs';
+// En curso — ENFOQUE CENTRADO: la tarea sola, sin dividir la pantalla (PC y celular).
+// Pasos marcables, % de avance, cronómetro real (sesiones_trabajo) contra el estimado, Pausar / Continuar / Terminar.
+// «Un paso a la vez»: solo el paso actual en grande + «Listo, siguiente».
+// La tarea NUNCA se cierra sola: Terminar se activa al 100 % (o con permiso y motivo).
+import { ico, vacio, cargando, colorCat } from '../componentes.mjs';
 import { esc, reloj, minutosTexto, ahoraParaMotor } from '../util.mjs';
 import { propuestasParaTarea, riesgosDeTarea } from '../estratega-app.mjs';
 import { tarjetaPropuesta } from '../propuesta-ui.mjs';
 import { crearContexto } from '../estratega/index.mjs';
 
 const check = '<span><svg viewBox="0 0 24 24"><use href="#i-check"/></svg></span>';
+const CLAVE_UN_PASO = 'paso-a-paso-un-paso';
+const leerUnPaso = () => { try { return localStorage.getItem(CLAVE_UN_PASO) === '1'; } catch { return false; } };
+const guardarUnPaso = (v) => { try { localStorage.setItem(CLAVE_UN_PASO, v ? '1' : '0'); } catch { /* sin guardar */ } };
 
 export async function pintar(cont, app, tareaId) {
   cont.innerHTML = cargando();
@@ -29,32 +34,58 @@ export async function pintar(cont, app, tareaId) {
   const puedeForzar = acciones.has('forzar');
   const puedeTrabajar = acciones.has('trabajar');
   const puedePasos = acciones.has('pasos');
-  const { chip } = colorCat(t);
+  const puedeMarcar = puedePasos || puedeTrabajar;
+  const { attr, chip } = colorCat(t);
   const siguiente = pasos.findIndex((p) => !p.hecho);
+  const unPaso = leerUnPaso() && pasos.length > 0;
+  const unidad = usaPartes ? 'partes' : 'pasos';
 
-  cont.innerHTML = `<div class="contenido-ejec">
-    <div class="barra-sup"><a class="btn-icono atras" href="#centro" aria-label="Volver">${ico('atras')}</a><span class="medio">En curso</span>
-      <a class="btn-icono" href="#tarea/${esc(t.id)}" aria-label="Ver el detalle">${ico('mas-opc')}</a></div>
-    <div class="migas">${chip}<span class="punto${esp?.esPersonal ? ' p-personal' : ''}">${esc(esp ? (esp.esPersonal ? 'Personal' : esp.nombre) : '')}</span></div>
-    <h1 style="margin-top:6px">${esc(t.titulo)}</h1>
-    <div class="crono">
-      <div class="fila-crono"><div><div class="lbl"><span class="vivo"></span><span class="estado-crono"></span></div><div class="num crono-num">0:00</div></div>
-        <div class="estimado"><div class="lbl" style="justify-content:flex-end">Estimado</div><b>${estimadoMin ? esc(minutosTexto(estimadoMin)) : '—'}</b></div></div>
-      <div class="barra-prog"><i class="barra-tiempo" style="width:0%"></i></div>
-      <p class="nota nota-crono"></p>
+  const listaPasos = pasos.length
+    ? `<div class="grupo-filas marcables">${pasos.map((p, n) => `<div class="fila${p.hecho ? ' marcado hecha' : ''}${n === siguiente ? ' actual' : ''}">
+        <button class="marcar" data-paso="${esc(p.id)}" data-hecho="${p.hecho}" aria-label="${p.hecho ? 'Desmarcar' : 'Marcar como hecho'}: ${esc(p.texto)}" ${puedeMarcar ? '' : 'disabled'}>${check}</button>
+        <div class="cuerpo"><span class="paso-n">Paso ${n + 1}</span><div class="titulo">${esc(p.texto)}</div></div>${n === siguiente ? '<span class="etq etq-ahora">Ahora</span>' : ''}</div>`).join('')}</div>`
+    : `<p class="nota-suave">${usaPartes ? `Esta tarea avanza con sus partes y subtareas: ${hechos} de ${total} hechas.` : 'Todavía no tiene pasos. Agrégalos o acepta los que sugiere el Estratega.'}</p>`;
+  const agregarPaso = puedePasos && !cerrada
+    ? `<form class="agregar" data-agregar-paso><input name="texto" maxlength="500" placeholder="Agregar un paso…" aria-label="Agregar un paso"><button class="btn suave" type="submit">${ico('mas')}Agregar</button></form>` : '';
+  const pasoActual = pasos[siguiente];
+  const proximo = siguiente >= 0 ? pasos.slice(siguiente + 1).find((p) => !p.hecho) : null;
+  const vistaUnPaso = siguiente < 0
+    ? `<div class="un-paso-caja"><p class="eyebrow">Todos los pasos están hechos</p><p class="paso-grande">Listo para terminar</p>
+        <p class="nota">Revisa y toca «Terminar» cuando lo confirmes.</p></div>`
+    : `<div class="un-paso-caja"><p class="eyebrow">Paso ${siguiente + 1} de ${pasos.length}</p>
+        <p class="paso-grande">${esc(pasoActual.texto)}</p>
+        <button class="btn prim grande" data-siguiente="${esc(pasoActual.id)}" ${puedeMarcar && !cerrada ? '' : 'disabled'}>Listo, siguiente${ico('flecha')}</button>
+        <div class="rayas" aria-hidden="true">${pasos.map((p, n) => `<i class="${p.hecho ? 'hecha' : n === siguiente ? 'actual' : ''}"></i>`).join('')}</div>
+        <p class="nota">${proximo ? `Después: ${esc(proximo.texto)}` : 'Es el último paso.'}</p></div>`;
+
+  cont.innerHTML = `<div class="enfoque${unPaso ? ' modo-un-paso' : ''}" ${attr}>
+    <header class="enfoque-barra">
+      <a class="btn fantasma salir" href="#centro" data-salir aria-label="Salir del enfoque">${ico('atras')}<span>Salir del enfoque</span></a>
+      <div class="enfoque-herr">
+        ${esp ? `<span class="punto${esp.esPersonal ? ' p-personal' : ''} solo-ancho">${esc(esp.esPersonal ? 'Personal' : esp.nombre)}</span>` : ''}
+        ${pasos.length ? `<button class="btn sec btn-un-paso" type="button" data-un-paso aria-pressed="${unPaso}">${ico(unPaso ? 'lista-pasos' : 'enfoque')}<span>${unPaso ? 'Ver todos los pasos' : 'Un paso a la vez'}</span></button>` : ''}
+        <a class="btn-icono" href="#tarea/${esc(t.id)}" aria-label="Ver el detalle de la tarea" title="Detalle">${ico('mas-opc')}</a>
+      </div>
+    </header>
+    <div class="enfoque-centro contenido-ejec">
+      <div class="migas">${chip}</div>
+      <h1 class="enfoque-titulo">${esc(t.titulo)}</h1>
+      <div class="crono">
+        <div class="fila-crono"><span class="num crono-num">0:00</span><span class="de-estimado">${estimadoMin ? `de ${esc(minutosTexto(estimadoMin))}` : 'sin estimado'}</span>
+          ${total ? `<b class="pct" aria-label="Avance ${pct} %">${pct} %</b>` : ''}</div>
+        ${total ? `<div class="barra-prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="${hechos} de ${total} ${unidad} hechos"><i style="width:${pct}%"></i></div>` : ''}
+        <p class="linea-crono"><span class="vivo"></span><span class="estado-crono"></span><span class="nota-crono"></span></p>
+      </div>
+      ${unPaso ? vistaUnPaso : `<div class="pasos-enfoque">${listaPasos}${agregarPaso}</div>`}
+      <div class="pie-acciones"></div>
+      <div class="lugar-riesgos"></div>
+      <div class="lugar-propuesta"></div>
     </div>
-    ${total ? medidor(hechos, total, usaPartes ? 'partes' : 'pasos', null) : ''}
-    <div class="seccion"><div class="seccion-cab"><h2>Pasos</h2></div>
-      ${pasos.length ? `<div class="grupo-filas marcables">${pasos.map((p, n) => `<div class="fila${p.hecho ? ' marcado hecha' : ''}${n === siguiente ? ' actual' : ''}">
-          <button class="marcar" data-paso="${esc(p.id)}" data-hecho="${p.hecho}" aria-label="${p.hecho ? 'Desmarcar' : 'Marcar como hecho'}" ${puedePasos || puedeTrabajar ? '' : 'disabled'}>${check}</button>
-          <div class="cuerpo"><span class="paso-n">Paso ${n + 1}</span><div class="titulo">${esc(p.texto)}</div></div></div>`).join('')}</div>`
-        : `<p class="nota-suave">${usaPartes ? 'Esta tarea avanza con sus partes y subtareas.' : 'Todavía no tiene pasos. Agrégalos o acepta los que sugiere el Estratega.'}</p>`}
-      ${puedePasos && !cerrada ? `<form class="agregar" data-agregar-paso><input name="texto" maxlength="500" placeholder="Agregar un paso…" aria-label="Agregar un paso"><button class="btn suave" type="submit">${ico('mas')}Agregar</button></form>` : ''}
-    </div>
-    <div class="lugar-riesgos"></div>
-    <div class="lugar-propuesta"></div>
-    <div class="pie-acciones"></div>
   </div>`;
+
+  // Salir: vuelve a donde estaba (Ahora o el detalle).
+  cont.querySelector('[data-salir]').onclick = (ev) => { ev.preventDefault(); app.volver('centro'); };
+  cont.querySelector('[data-un-paso]')?.addEventListener('click', () => { guardarUnPaso(!unPaso); pintar(cont, app, tareaId); });
 
   // Cronómetro
   const pintarCrono = () => {
@@ -62,24 +93,29 @@ export async function pintar(cont, app, tareaId) {
     const pausado = !sesion || sesion.estado !== 'activa';
     cont.querySelector('.crono').classList.toggle('pausado', pausado);
     cont.querySelector('.crono-num').textContent = reloj(seg);
-    cont.querySelector('.estado-crono').textContent = !sesion ? 'Sin empezar' : pausado ? 'En pausa' : 'Tiempo real';
+    cont.querySelector('.estado-crono').textContent = !sesion ? 'Sin empezar' : pausado ? 'En pausa' : 'Contando';
     const est = (estimadoMin ?? 0) * 60;
-    cont.querySelector('.barra-tiempo').style.width = `${est ? Math.min(100, Math.round((seg / est) * 100)) : 0}%`;
     const resta = est ? Math.round((est - seg) / 60) : null;
     cont.querySelector('.nota-crono').textContent = !sesion ? 'El tiempo empieza a contar al tocar «Comenzar».'
-      : pausado ? 'En pausa. El tiempo no corre.'
+      : pausado ? 'El tiempo no corre.'
         : resta == null ? 'Contando tu tiempo.' : resta > 0 ? `Vas a tiempo: te quedan unos ${resta} min.` : `Pasaste el estimado por ${-resta} min.`;
   };
   pintarCrono();
   const intervalo = setInterval(() => { if (!document.body.contains(cont)) { clearInterval(intervalo); return; } pintarCrono(); }, 1000);
 
-  // Botones de abajo
+  const accion = (fn) => async (ev) => {
+    const b = ev.currentTarget;
+    b.disabled = true;
+    try { await fn(); } catch (e) { app.aviso(e, 'error'); b.disabled = false; }
+  };
+
+  // Botones de trabajo
   const pie = cont.querySelector('.pie-acciones');
   const pintarPie = () => {
     if (cerrada) { pie.innerHTML = `<span class="pista">Esta tarea está ${t.estado === 'completada' ? 'terminada' : 'cancelada'}.</span><a class="btn sec" href="#centro">Volver</a>`; return; }
     if (!puedeTrabajar) { pie.innerHTML = '<span class="pista">Solo sus responsables pueden trabajar en ella.</span>'; return; }
     const listo = !total || pct === 100;
-    const pista = listo ? 'Todo listo. Ciérrala cuando lo confirmes.' : puedeForzar ? 'Puedes cerrarla antes del 100 % (te pedirá el motivo).' : 'Terminar se activa al 100 %';
+    const pista = listo ? 'Todo listo. Ciérrala cuando lo confirmes.' : puedeForzar ? 'La tarea no se cierra sola. Puedes cerrarla antes del 100 % (te pedirá el motivo).' : 'La tarea no se cierra sola: «Terminar» se activa al 100 %.';
     if (!sesion) {
       pie.innerHTML = `<span class="pista">${esc(total ? `${pct} % hecho` : 'Lista para empezar')}</span><button class="btn prim" data-comenzar>${ico('play')}Comenzar</button>`;
     } else {
@@ -118,19 +154,17 @@ export async function pintar(cont, app, tareaId) {
       app.ir('centro');
     }));
   };
-  const accion = (fn) => async (ev) => {
-    const b = ev.currentTarget;
-    b.disabled = true;
-    try { await fn(); } catch (e) { app.aviso(e, 'error'); b.disabled = false; }
-  };
   pintarPie();
 
-  // Marcar pasos y agregar pasos
-  cont.querySelectorAll('[data-paso]').forEach((b) => b.addEventListener('click', accion(async () => {
-    await app.datos.marcarPaso(b.dataset.paso, b.dataset.hecho !== 'true');
+  // Marcar pasos («Listo, siguiente» marca el paso actual) y agregar pasos
+  const marcar = (id, hecho) => accion(async () => {
+    await app.datos.marcarPaso(id, hecho);
     await app.cambio();
     await pintar(cont, app, tareaId);
-  })));
+  });
+  cont.querySelectorAll('[data-paso]').forEach((b) => b.addEventListener('click', marcar(b.dataset.paso, b.dataset.hecho !== 'true')));
+  const sig = cont.querySelector('[data-siguiente]');
+  if (sig) sig.addEventListener('click', marcar(sig.dataset.siguiente, true));
   const fAg = cont.querySelector('[data-agregar-paso]');
   if (fAg) {
     fAg.onsubmit = async (ev) => {
