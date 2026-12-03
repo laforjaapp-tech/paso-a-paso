@@ -1,0 +1,253 @@
+// Paso a Paso — arranque, marco (barra de navegación, hoja del +, avisos) y direcciones (#centro, #tareas, …).
+import { crearCliente } from './cliente.mjs';
+import { clavePendiente, NOMBRE_APP } from './config.mjs';
+import * as datos from './datos.mjs';
+import { ico } from './componentes.mjs';
+import { esc, mensajeError, iniciales, tonoDe } from './util.mjs';
+import * as entrada from './pantallas/entrada.mjs';
+import * as centro from './pantallas/centro.mjs';
+import * as ejecucion from './pantallas/ejecucion.mjs';
+import * as tareas from './pantallas/tareas.mjs';
+import * as calendario from './pantallas/calendario.mjs';
+import * as detalle from './pantallas/detalle.mjs';
+import * as crear from './pantallas/crear.mjs';
+import * as grupos from './pantallas/grupos.mjs';
+import * as ajustes from './pantallas/ajustes.mjs';
+import * as invitacion from './pantallas/invitacion.mjs';
+import * as listas from './pantallas/listas.mjs';
+
+const raiz = document.getElementById('raiz');
+const esPC = window.matchMedia('(min-width:1024px)');
+
+// Qué pantalla abre cada dirección y qué botón de la barra queda marcado.
+const RUTAS = {
+  centro: { m: centro, nav: 'centro' },
+  ejecucion: { m: ejecucion, nav: 'centro', detalle: true, base: 'centro' },
+  tareas: { m: tareas, nav: 'tareas' },
+  calendario: { m: calendario, nav: 'tareas', navPC: 'calendario' },
+  tarea: { m: detalle, nav: 'tareas', detalle: true, base: 'tareas' },
+  listas: { m: listas, nav: 'listas' },
+  grupos: { m: grupos, nav: 'grupos' },
+  grupo: { m: grupos, nav: 'grupos', param: true },
+  ajustes: { m: ajustes, nav: '' },
+  invitacion: { m: invitacion, nav: 'grupos', param: true },
+};
+
+/** Lo que comparten las pantallas. */
+const app = {
+  datos,
+  cliente: null,
+  usuario: null,
+  perfil: null,
+  espacios: [],
+  _motor: null,
+  esPC: () => esPC.matches,
+  ir: (h) => { if (location.hash === `#${h}`) mostrar(); else location.hash = h; },
+  volver: (porDefecto = 'centro') => { if (history.length > 1 && app._anterior) history.back(); else app.ir(porDefecto); },
+  aviso,
+  hoja: abrirHoja,
+  cerrarHoja,
+  /** Estado para el motor (se guarda hasta que algo cambie). */
+  async estadoMotor(forzar = false) {
+    if (!app._motor || forzar) app._motor = await datos.estadoParaMotor({ espacios: app.espacios });
+    return app._motor;
+  },
+  /** Algo cambió: se vuelve a leer lo necesario la próxima vez. */
+  async cambio({ espacios = false } = {}) {
+    app._motor = null;
+    if (espacios) { app.espacios = await datos.misEspacios(); pintarEspaciosNav(); }
+    refrescarGlobo();
+  },
+  espaciosPorId: () => new Map(app.espacios.map((e) => [e.id, e])),
+  mostrar: () => mostrar(),
+};
+
+// ───────────────────────────── Avisos y hoja ─────────────────────────────
+let reloj = null;
+function aviso(texto, tipo = 'ok') {
+  let el = document.getElementById('aviso-flotante');
+  if (!el) { el = document.createElement('div'); el.id = 'aviso-flotante'; el.setAttribute('role', 'status'); document.body.append(el); }
+  el.className = `aviso-flotante ${tipo}`;
+  el.textContent = tipo === 'error' && typeof texto !== 'string' ? mensajeError(texto) : texto;
+  el.classList.add('visible');
+  clearTimeout(reloj);
+  reloj = setTimeout(() => el.classList.remove('visible'), tipo === 'error' ? 6000 : 3200);
+}
+function abrirHoja(html, alAbrir) {
+  const h = document.getElementById('hoja');
+  h.innerHTML = `<div class="asa"></div>${html}`;
+  document.body.classList.add('hoja-abierta');
+  alAbrir?.(h);
+  setTimeout(() => h.querySelector('[autofocus]')?.focus(), 230);
+}
+function cerrarHoja() {
+  document.body.classList.remove('hoja-abierta');
+}
+
+// ───────────────────────────── Marco ─────────────────────────────
+function pintarMarco() {
+  raiz.innerHTML = `
+  <div class="app">
+    <nav class="nav" aria-label="Navegación principal">
+      <div class="nombre-app"><span class="logo">${ico('hoy')}</span>${esc(NOMBRE_APP)}</div>
+      <button class="btn prim crear-lateral" data-abrir-crear>${ico('mas')}Crear</button>
+      <a href="#centro" data-nav="centro"><span class="pildora">${ico('brujula')}</span>Ahora</a>
+      <a href="#tareas" data-nav="tareas"><span class="pildora">${ico('hoy')}</span>Tareas<span class="globo" hidden></span></a>
+      <span class="hueco-fab" aria-hidden="true"></span>
+      <a href="#listas" data-nav="listas"><span class="pildora">${ico('listas')}</span>Listas</a>
+      <a href="#grupos" data-nav="grupos"><span class="pildora">${ico('grupos')}</span>Grupos</a>
+      <a href="#calendario" data-nav="calendario" class="solo-pc"><span class="pildora">${ico('cal')}</span>Calendario</a>
+      <div class="espacios"><h3>Mis espacios</h3><div class="lista-espacios"></div></div>
+      <a href="#ajustes" data-nav="ajustes" class="solo-pc"><span class="pildora">${ico('gente')}</span>Ajustes</a>
+    </nav>
+    <main id="principal" class="pantalla activa"></main>
+    <aside id="lateral" class="panel-detalle" aria-label="Detalle"></aside>
+  </div>
+  <button class="fab" data-abrir-crear aria-label="Crear">${ico('mas')}</button>
+  <div class="velo" data-cerrar-hoja></div>
+  <div class="hoja" id="hoja" role="dialog" aria-modal="true" aria-label="Crear"></div>`;
+  pintarEspaciosNav();
+}
+function pintarEspaciosNav() {
+  const cont = document.querySelector('.lista-espacios');
+  if (!cont) return;
+  cont.innerHTML = app.espacios.map((e) => `<div class="punto${e.esPersonal ? ' p-personal' : ''}">${esc(e.esPersonal ? 'Personal' : e.nombre)}</div>`).join('');
+}
+async function refrescarGlobo() {
+  try {
+    const c = await datos.conteos();
+    const n = (c.vencidas ?? 0) + (c.aprobaciones ?? 0);
+    document.querySelectorAll('.nav .globo').forEach((g) => { g.hidden = !n; g.textContent = n > 99 ? '99+' : String(n); });
+  } catch { /* sin conexión: el globo simplemente no se actualiza */ }
+}
+
+/** Botón de perfil (iniciales) para la cabecera de cada pantalla principal. */
+export const botonPerfil = () => `<a class="av a${tonoDe(app.perfil?.id)} btn-perfil" href="#ajustes" aria-label="Ajustes y perfil" title="Ajustes">${esc(iniciales(app.perfil?.nombre || '?'))}</a>`;
+app.botonPerfil = botonPerfil;
+
+// ───────────────────────────── Direcciones ─────────────────────────────
+let vista = { base: null, lateral: null };
+const nuevoContenedor = (id) => {
+  const viejo = document.getElementById(id);
+  const nuevo = viejo.cloneNode(false);
+  viejo.replaceWith(nuevo);
+  return nuevo;
+};
+async function pintarEn(id, modulo, param) {
+  const cont = nuevoContenedor(id);
+  try {
+    // Interfaz común: mostrar(contenedor, ctx, parametro). Se acepta también pintar() (pantallas viejas).
+    const fn = modulo.mostrar ?? modulo.pintar;
+    await fn(cont, app, param);
+  } catch (e) {
+    console.error(e);
+    cont.innerHTML = `<div class="cabeza"></div><div class="aviso error-caja">${ico('aviso')}<span>${esc(mensajeError(e))}</span><button class="btn" data-reintentar>Reintentar</button></div>`;
+    cont.querySelector('[data-reintentar]').onclick = () => mostrar();
+  }
+}
+
+async function mostrar() {
+  if (!datos.miId()) return;
+  const [nombre, ...resto] = (location.hash || '#centro').slice(1).split('/');
+  const param = resto.join('/') || null;
+  if (nombre === 'unirse') { location.replace(`#invitacion/${param ?? ''}`); return; } // enlaces viejos
+  if (nombre === 'crear') { history.replaceState(null, '', '#centro'); await mostrar(); crear.abrir(app); return; }
+  const r = RUTAS[nombre] ?? RUTAS.centro;
+  const mod = r.m;
+  const pc = esPC.matches;
+  document.body.classList.toggle('sin-nav', !pc && Boolean(r.detalle));
+  document.body.classList.toggle('sin-fab', !pc && Boolean(r.detalle));
+  document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('sel', a.dataset.nav === (pc ? r.navPC ?? r.nav : r.nav)));
+  cerrarHoja();
+
+  if (pc && r.detalle) {
+    // PC: la lista a la izquierda, el detalle a la derecha (como en la maqueta).
+    document.body.classList.add('con-lateral');
+    if (vista.base !== r.base) { vista.base = r.base; await pintarEn('principal', RUTAS[r.base].m, null); }
+    vista.lateral = `${nombre}/${param}`;
+    await pintarEn('lateral', mod, param);
+    document.querySelectorAll('#principal .fila.sel, #principal .fila-c.sel').forEach((f) => f.classList.remove('sel'));
+    document.querySelectorAll(`#principal [data-ir="tarea/${CSS.escape(param ?? '')}"]`).forEach((f) => f.classList.add('sel'));
+    return;
+  }
+  document.body.classList.remove('con-lateral');
+  vista = { base: r.detalle ? null : nombre, lateral: null };
+  nuevoContenedor('lateral');
+  window.scrollTo(0, 0);
+  await pintarEn('principal', mod, r.param || r.detalle ? param : null);
+  if (pc && nombre === 'centro') mostrarLateralCentro();
+}
+/** En PC, junto al Centro se ve la tarea recomendada lista para empezar (si hay). */
+function mostrarLateralCentro() {
+  const id = document.querySelector('#principal [data-recomendada]')?.dataset.recomendada;
+  if (!id) return;
+  document.body.classList.add('con-lateral');
+  pintarEn('lateral', ejecucion, id);
+}
+
+// ───────────────────────────── Eventos generales ─────────────────────────────
+document.addEventListener('click', (ev) => {
+  const t = ev.target;
+  if (t.closest('[data-cerrar-hoja]')) { cerrarHoja(); return; }
+  if (t.closest('[data-abrir-crear]')) { crear.abrir(app); return; }
+  if (t.closest('button, a, input, select, textarea, label, summary')) return;
+  const fila = t.closest('[data-ir]');
+  if (fila) app.ir(fila.dataset.ir);
+});
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape') cerrarHoja();
+  if (ev.key === 'Enter' && ev.target.matches?.('[data-ir][tabindex]')) app.ir(ev.target.dataset.ir);
+});
+window.addEventListener('hashchange', () => { app._anterior = true; mostrar(); });
+esPC.addEventListener?.('change', () => { vista = { base: null, lateral: null }; mostrar(); });
+
+// ───────────────────────────── Arranque ─────────────────────────────
+async function entrarALaApp() {
+  app.perfil = await datos.miPerfil();
+  const { data } = await app.cliente.auth.getSession();
+  app.usuario = { id: datos.miId(), correo: data?.session?.user?.email ?? '', nombre: app.perfil?.nombre ?? '' };
+  app.espacios = await datos.misEspacios();
+  pintarMarco();
+  vista = { base: null, lateral: null };
+  // Invitación pendiente (abierta antes de tener cuenta o sesión): se retoma sola.
+  const actual = invitacion.tokenDeRuta(location.hash);
+  if (actual || !invitacion.retomarPendiente(app)) await mostrar();
+  refrescarGlobo();
+}
+app.entrar = entrarALaApp;
+app.alSalir = () => { app._motor = null; app.perfil = null; app.usuario = null; location.hash = ''; entrada.pintar(raiz, app); };
+
+function avisoConfiguracion(texto) {
+  raiz.innerHTML = `<div class="entrada"><div class="entrada-caja">
+    <div class="marca-entrada"><span class="logo">${ico('hoy')}</span><b>${esc(NOMBRE_APP)}</b></div>
+    <div class="aviso">${ico('aviso')}<span>${esc(texto)}</span></div>
+    <p class="nota">Cuando el dueño ponga la clave pública de Supabase en <code>js/config.mjs</code> al publicar, aquí aparecerá la entrada.</p>
+  </div></div>`;
+}
+
+async function arrancar() {
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+  if (clavePendiente()) { avisoConfiguracion('La app todavía no está conectada al servidor: falta la clave pública.'); return; }
+  let cli;
+  try { cli = crearCliente(); } catch (e) { avisoConfiguracion(e.message); return; }
+  datos.iniciarDatos(cli);
+  app.cliente = cli;
+  // Invitación abierta sin sesión: se guarda para después de entrar.
+  const token = /^#(?:invitacion|unirse)\//.test(location.hash) ? invitacion.tokenDeRuta(location.hash) : null;
+  if (token) invitacion.guardarToken(token);
+  let sesion = null;
+  try { sesion = await datos.sesionActual(); } catch { sesion = null; }
+  if (!sesion) {
+    if (token) await invitacion.pintarSinCuenta(raiz, app, token); else entrada.pintar(raiz, app);
+    return;
+  }
+  // Cuenta creada pero sin terminar de activar el autenticador: se retoma el QR.
+  try {
+    const a = await datos.estadoAutenticador();
+    if (!a.activo) { entrada.pintar(raiz, app, { paso: 'qr' }); return; }
+  } catch { /* si el servidor no responde, se entra igual */ }
+  await entrarALaApp();
+}
+arrancar();
