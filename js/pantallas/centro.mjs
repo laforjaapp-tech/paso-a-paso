@@ -7,6 +7,8 @@ import { calcularCentro, responderOrden } from '../estratega-app.mjs';
 import { tarjetaPropuesta } from '../propuesta-ui.mjs';
 import { abrir as abrirCrear } from './crear.mjs';
 import { enfocar as enfocarTareas } from './tareas.mjs';
+import { pendientes as pendientesDeAyer, hoyLocal } from '../datos-arrastre.mjs';
+import { sumarDias } from '../util.mjs';
 
 const saludoHora = (d) => (d.getHours() < 12 ? 'Buenos días' : d.getHours() < 19 ? 'Buenas tardes' : 'Buenas noches');
 const ABIERTA = new Set(['pendiente', 'en_progreso', 'en_espera', 'bloqueada']);
@@ -20,10 +22,10 @@ export async function pintar(cont, app) {
       <button class="btn suave btn-estratega" type="button" data-estratega aria-label="Estratega" aria-expanded="false" aria-controls="panel-estratega" hidden>${ico('estratega')}<span>Estratega</span></button>
       ${app.botonPerfil()}</header>
     <div class="cuerpo-centro">${cargando('El Estratega está revisando tus pendientes…')}</div></div>`;
+  const pedirCuentas = app.datos.conteos(hoy).catch(() => ({})); // a la vez que el motor; sin conexión y sin copia: las del motor
   const estado = await app.estadoMotor();
   const c = calcularCentro(estado, hoy);
-  let cuentas = {};
-  try { cuentas = await app.datos.conteos(hoy); } catch { /* sin conexión y sin copia: se usan las del motor */ }
+  const cuentas = await pedirCuentas;
   const cuerpo = cont.querySelector('.cuerpo-centro');
   const total = c.resumen.pendientes;
   const resumenDia = cont.querySelector('.resumen-dia');
@@ -36,6 +38,16 @@ export async function pintar(cont, app) {
     cuerpo.querySelector('[data-crear]').onclick = () => abrirCrear(app, 'tarea');
     return;
   }
+
+  // ── Seguimiento: aviso compacto SOLO si quedaron pendientes de días anteriores sin resolver ──
+  let sgHTML = '';
+  try {
+    const { filas } = await pendientesDeAyer({ ahora: hoy });
+    if (filas.length) {
+      const deAyer = filas.every((f) => f.fechaCorte === hoyLocal(sumarDias(hoy, -1)));
+      sgHTML = `<a class="sg-aviso" href="#seguimiento">${ico('arrastre')}<span>Te ${filas.length === 1 ? 'quedó' : 'quedaron'} <b>${esc(plural(filas.length, 'pendiente', 'pendientes'))}</b> ${deAyer ? 'de ayer' : 'de días anteriores'}</span><span class="sg-revisar">Revisar${ico('chev')}</span></a>`;
+    }
+  } catch { /* sin seguimiento (sin red y sin copia, o la nube aún sin 0007): no se muestra nada */ }
 
   // ── A) Jornada en una línea + acceso al Estratega ──
   const vencidas = cuentas.vencidas ?? c.resumen.atrasadas;
@@ -116,7 +128,7 @@ export async function pintar(cont, app) {
       <section class="ahora" aria-labelledby="t-ahora">
         <div class="ahora-cab"><h2 id="t-ahora">¿Qué debo hacer ahora?</h2>
           <button class="btn fantasma" type="button" data-ahora>${ico('refrescar')}<span class="solo-ancho">Volver a preguntar</span></button></div>
-        ${recHTML}
+        ${sgHTML}${recHTML}
         ${c.avisos.length ? `<p class="nota-aviso">${ico('aviso')}<span>${esc(c.avisos[0])}</span></p>` : ''}
       </section>
       <nav class="indicadores" aria-label="Resumen de actividad">${indicadores}</nav>

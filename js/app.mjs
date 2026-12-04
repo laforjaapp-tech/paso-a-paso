@@ -17,6 +17,8 @@ import * as invitacion from './pantallas/invitacion.mjs';
 import * as listas from './pantallas/listas.mjs';
 import * as notas from './pantallas/notas.mjs';
 import * as recordatorios from './pantallas/recordatorios.mjs';
+import * as seguimiento from './pantallas/seguimiento.mjs';
+import * as arrastre from './datos-arrastre.mjs';
 import * as sincronizar from './sincronizar.mjs';
 import { seguirAlTelefono } from './tema.mjs';
 
@@ -30,6 +32,8 @@ const RUTAS = {
   ejecucion: { m: ejecucion, nav: 'centro', param: true, enfoque: true },
   tareas: { m: tareas, nav: 'tareas' },
   calendario: { m: calendario, nav: 'tareas', navPC: 'calendario' },
+  // Pendientes de días anteriores (arrastre diario, 0007). En el celular se llega desde Tareas y desde Ahora.
+  seguimiento: { m: seguimiento, nav: 'tareas', navPC: 'seguimiento' },
   tarea: { m: detalle, nav: 'tareas', detalle: true, base: 'tareas' },
   listas: { m: listas, nav: 'listas' },
   // Fase 3: una lista abierta, notas y recordatorios. En el celular se llega desde Listas (selector
@@ -60,7 +64,8 @@ const app = {
   cerrarHoja,
   /** Estado para el motor (se guarda hasta que algo cambie). */
   async estadoMotor(forzar = false) {
-    if (!app._motor || forzar) app._motor = await datos.estadoParaMotor({ espacios: app.espacios });
+    // Las veces que cada tarea lleva pasando de un día a otro van al Estratega como un dato más (sin cambiar el motor).
+    if (!app._motor || forzar) app._motor = arrastre.conVeces(await datos.estadoParaMotor({ espacios: app.espacios }), await arrastre.guardados().catch(() => []));
     return app._motor;
   },
   /** Algo cambió: se vuelve a leer lo necesario la próxima vez. */
@@ -106,6 +111,7 @@ function pintarMarco() {
       <button class="btn prim crear-lateral" data-abrir-crear>${ico('mas')}Crear</button>
       <a href="#centro" data-nav="centro"><span class="pildora">${ico('brujula')}</span>Ahora</a>
       <a href="#tareas" data-nav="tareas"><span class="pildora">${ico('hoy')}</span>Tareas<span class="globo" hidden></span></a>
+      <a href="#seguimiento" data-nav="seguimiento" class="solo-pc"><span class="pildora">${ico('arrastre')}</span>Seguimiento<span class="cuenta sg-nav" hidden></span></a>
       <span class="hueco-fab" aria-hidden="true"></span>
       <a href="#listas" data-nav="listas"><span class="pildora">${ico('listas')}</span>Listas</a>
       <a href="#notas" data-nav="notas" class="solo-pc"><span class="pildora">${ico('nota')}</span>Notas</a>
@@ -134,6 +140,9 @@ async function refrescarGlobo() {
     const n = (c.vencidas ?? 0) + (c.aprobaciones ?? 0);
     document.querySelectorAll('.nav .globo').forEach((g) => { g.hidden = !n; g.textContent = n > 99 ? '99+' : String(n); });
   } catch { /* sin conexión: el globo simplemente no se actualiza */ }
+  // Seguimiento (barra lateral de PC): lo último leído, sin pedir nada nuevo a la red.
+  const sg = (await arrastre.guardados().catch(() => [])).length;
+  document.querySelectorAll('.nav .sg-nav').forEach((c) => { c.hidden = !sg; c.textContent = sg > 99 ? '99+' : String(sg); });
 }
 
 /** Botón de perfil (iniciales) para la cabecera de cada pantalla principal. */
@@ -266,11 +275,13 @@ window.addEventListener('hashchange', () => { app._anterior = true; mostrar(); }
 esPC.addEventListener?.('change', () => { vista = { base: null, lateral: null }; if (document.getElementById('principal')) mostrar(); });
 
 // ───────────────────────────── Arranque ─────────────────────────────
-async function entrarALaApp() {
-  app.perfil = await datos.miPerfil();
-  const { data } = await app.cliente.auth.getSession();
+/** Perfil, correo y espacios a la vez (no dependen entre sí). */
+const leerLoBasico = () => Promise.all([datos.miPerfil(), app.cliente.auth.getSession(), datos.misEspacios()]);
+async function entrarALaApp(basico = null) {
+  const [perfil, { data }, espacios] = await (basico ?? leerLoBasico());
+  app.perfil = perfil;
   app.usuario = { id: datos.miId(), correo: data?.session?.user?.email ?? '', nombre: app.perfil?.nombre ?? '' };
-  app.espacios = await datos.misEspacios();
+  app.espacios = espacios;
   pintarMarco();
   vista = { base: null, lateral: null };
   // Invitación pendiente (abierta antes de tener cuenta o sesión): se retoma sola.
@@ -278,9 +289,10 @@ async function entrarALaApp() {
   if (actual || !invitacion.retomarPendiente(app)) await mostrar();
   refrescarGlobo();
   sincronizar.iniciar(app);
+  arrastre.vigilar(app); // pendientes que pasan al otro día: una vez al día, con la fecha del teléfono
 }
 app.entrar = entrarALaApp;
-app.alSalir = () => { sincronizar.detener(); app._motor = null; app.perfil = null; app.usuario = null; location.hash = ''; entrada.pintar(raiz, app); };
+app.alSalir = () => { sincronizar.detener(); arrastre.reiniciar(); app._motor = null; app.perfil = null; app.usuario = null; location.hash = ''; entrada.pintar(raiz, app); };
 
 function avisoConfiguracion(texto) {
   raiz.innerHTML = `<div class="entrada"><div class="entrada-caja">
@@ -290,11 +302,73 @@ function avisoConfiguracion(texto) {
   </div></div>`;
 }
 
+// ── Abrir rápido: se pinta con lo guardado en el teléfono y después se confirma y refresca desde el servidor ──
+async function abrirConLoGuardado() {
+  const g = await datos.loGuardadoParaAbrir().catch(() => null);
+  if (!g) return false;
+  app.perfil = g.perfil;
+  app.espacios = g.espacios;
+  app.usuario = { ...g.usuario, nombre: g.perfil?.nombre ?? '' };
+  pintarMarco();
+  vista = { base: null, lateral: null };
+  datos.usarCopiasPrimero(true);
+  try { if (!invitacion.retomarPendiente(app)) await mostrar(); } finally { datos.usarCopiasPrimero(false); }
+  confirmarYRefrescar(g.usuario.id);
+  return true;
+}
+async function confirmarYRefrescar(id) {
+  let sesion;
+  try { sesion = await datos.sesionActual(); } catch { sesion = { sinConexion: true }; }
+  if (!sesion) { // la sesión ya no vale: a la entrada, como antes
+    app._motor = null; app.perfil = null; app.usuario = null; location.hash = ''; entrada.pintar(raiz, app);
+    return;
+  }
+  if (sesion.user?.id && sesion.user.id !== id) { location.reload(); return; }
+  if (!sesion.sinConexion) {
+    try {
+      const a = await datos.estadoAutenticador();
+      if (!a.activo) { entrada.pintar(raiz, app, { paso: 'qr' }); return; }
+    } catch { /* si el servidor no responde, se sigue con lo guardado */ }
+  }
+  try {
+    const [perfil, { data }, espacios] = await leerLoBasico();
+    app.perfil = perfil;
+    app.espacios = espacios;
+    app.usuario = { id: datos.miId(), correo: data?.session?.user?.email ?? app.usuario?.correo ?? '', nombre: perfil?.nombre ?? '' };
+    pintarEspaciosNav();
+  } catch { /* sin conexión: se queda lo guardado */ }
+  app._motor = null;
+  sincronizar.iniciar(app);
+  refrescarGlobo();
+  app.refrescar(); // sin parpadeo: la pantalla nueva se cambia de un golpe cuando está lista
+}
+
+// ── Trabajador de servicio: guarda la app en el teléfono; avisa cuando hay una versión nueva ──
+function registrarTrabajador() {
+  if (!('serviceWorker' in navigator) || location.protocol !== 'https:') return;
+  const sw = navigator.serviceWorker;
+  let habia = Boolean(sw.controller); // la primera vez no hay versión vieja que cambiar: no se avisa ni se recarga
+  sw.addEventListener('controllerchange', () => { if (habia) avisoVersionNueva(); habia = true; });
+  const registrar = () => sw.register('sw.js').then((reg) => {
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(() => {});
+  // Después de cargar: la primera vez, guardar la app en el teléfono no le quita velocidad al arranque.
+  if (document.readyState === 'complete') registrar(); else window.addEventListener('load', registrar, { once: true });
+}
+function avisoVersionNueva() {
+  if (document.getElementById('aviso-version')) return;
+  const el = document.createElement('div');
+  el.id = 'aviso-version';
+  el.className = 'aviso-flotante visible aviso-version';
+  el.setAttribute('role', 'status');
+  el.innerHTML = '<span>Hay una versión nueva</span><button type="button">Actualizar</button>';
+  el.querySelector('button').onclick = () => location.reload();
+  document.body.append(el);
+}
+
 async function arrancar() {
   seguirAlTelefono();
-  if ('serviceWorker' in navigator && location.protocol === 'https:') {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
-  }
+  registrarTrabajador();
   if (clavePendiente()) { avisoConfiguracion('La app todavía no está conectada al servidor: falta la clave pública.'); return; }
   let cli;
   try { cli = crearCliente(); } catch (e) { avisoConfiguracion(e.message); return; }
@@ -303,17 +377,21 @@ async function arrancar() {
   // Invitación abierta sin sesión: se guarda para después de entrar.
   const token = /^#(?:invitacion|unirse)\//.test(location.hash) ? invitacion.tokenDeRuta(location.hash) : null;
   if (token) invitacion.guardarToken(token);
+  if (!token && await abrirConLoGuardado()) return;
   let sesion = null;
   try { sesion = await datos.sesionActual(); } catch { sesion = null; }
   if (!sesion) {
     if (token) await invitacion.pintarSinCuenta(raiz, app, token); else entrada.pintar(raiz, app);
     return;
   }
+  // Mientras se pregunta por el autenticador, ya se va leyendo lo básico (a la vez).
+  const basico = leerLoBasico();
+  basico.catch(() => {});
   // Cuenta creada pero sin terminar de activar el autenticador: se retoma el QR.
   try {
     const a = await datos.estadoAutenticador();
     if (!a.activo) { entrada.pintar(raiz, app, { paso: 'qr' }); return; }
   } catch { /* si el servidor no responde, se entra igual */ }
-  await entrarALaApp();
+  await entrarALaApp(basico);
 }
 arrancar();

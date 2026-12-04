@@ -289,3 +289,7 @@ h2.es-hoy{color:var(--primario-texto)}
   .modo-un-paso .enfoque-centro{padding-top:var(--e-6)}
   .un-paso-caja{padding-top:var(--e-12)}
 }
+
+/* Aviso de versión nueva (trabajador de servicio): arriba, discreto, con «Actualizar» para recargar. */
+.aviso-flotante.aviso-version{top:calc(var(--e-3) + env(safe-area-inset-top));bottom:auto;pointer-events:auto;display:flex;align-items:center;gap:var(--e-3);padding-top:var(--e-1);padding-bottom:var(--e-1)}
+.aviso-version button{min-height:44px;padding:0 var(--e-2);border:0;background:none;color:inherit;font:inherit;font-weight:var(--p-semi);text-decoration:underline;cursor:pointer}

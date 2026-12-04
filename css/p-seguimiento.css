@@ -1,0 +1,68 @@
+/* Paso a Paso — SEGUIMIENTO: pendientes que pasan de un día al otro (arrastre diario, 0007).
+   Solo variables de css/tokens.css y piezas de css/componentes.css. Prefijo sg-.
+   Piezas: aviso compacto en Ahora (.sg-aviso) · acceso en Tareas (.sg-acceso) · pantalla #seguimiento (.sg). */
+
+/* =================== Aviso compacto en Ahora (no es tarjeta ancha) =================== */
+.sg-aviso{display:inline-flex;align-items:center;gap:var(--e-2);max-width:100%;min-height:var(--toque);margin:0 0 var(--e-3);padding:0 var(--e-2) 0 var(--e-3);
+  border-radius:var(--r-pildora);background:var(--esp-f);color:var(--esp);font-size:var(--t-sm);font-weight:var(--p-semi);text-decoration:none;
+  transition:background var(--mov-rapido)}
+.sg-aviso:hover{background:var(--superficie-3)}
+.sg-aviso>svg.i{width:18px;height:18px;flex:none}
+.sg-aviso>span:first-of-type{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sg-aviso b{font-weight:var(--p-fuerte)}
+.sg-revisar{display:inline-flex;align-items:center;gap:2px;flex:none;padding-left:var(--e-2);border-left:1px solid currentColor;font-weight:var(--p-fuerte)}
+.sg-revisar svg.i{width:16px;height:16px}
+@media (max-width:599px){
+  /* En el celular el texto baja de línea en vez de cortarse */
+  .sg-aviso{border-radius:var(--r-3);padding:var(--e-2) var(--e-2) var(--e-2) var(--e-3)}
+  .sg-aviso>span:first-of-type{white-space:normal;line-height:1.3}
+}
+
+/* =================== Acceso en Tareas =================== */
+.sg-acceso{flex:none;gap:6px;padding:0 var(--e-3)}
+.sg-acceso svg.i{width:18px;height:18px;color:var(--primario-texto)}
+.sg-acceso .cuenta{margin-left:2px}
+@media (max-width:599px){
+  .sg-acceso{padding:0 10px}
+  .sg-acceso .sg-acceso-t{display:none}
+}
+
+/* =================== Pantalla #seguimiento =================== */
+.sg-sub{margin:var(--e-1) 0 0;font-size:var(--t-sm);color:var(--texto-2)}
+.sg-sinred{margin-top:var(--e-2)}
+.sg-dia{margin-top:var(--e-4)}
+.sg-dia h2{display:flex;align-items:center;gap:var(--e-2)}
+.sg-fila{position:relative;padding:var(--e-3) var(--e-3) var(--e-3) var(--e-4);border-top:1px solid var(--borde);box-shadow:inset 4px 0 0 var(--cat)}
+.sg-fila:first-child{border-top:0}
+.sg-titulo{font-size:var(--t-md);font-weight:var(--p-semi);line-height:1.3;color:var(--texto);text-decoration:none;overflow-wrap:anywhere;padding:var(--e-1) 0;min-height:var(--toque);display:flex;align-items:center}
+.sg-titulo:hover{color:var(--primario-texto);text-decoration:underline}
+.sg-fila .meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:var(--t-sm);color:var(--texto-2)}
+.sg-veces{display:inline-flex;align-items:center;gap:4px}
+.sg-veces svg.i{width:15px;height:15px}
+.sg-veces.fuerte{padding:2px 9px;border-radius:var(--r-pildora);background:var(--venc-f);color:var(--venc);font-weight:var(--p-fuerte)}
+.sg-movida{display:flex;align-items:flex-start;gap:6px;margin:var(--e-2) 0 0;font-size:var(--t-sm);line-height:1.35}
+.sg-movida svg.i{width:16px;height:16px;flex:none;margin-top:1px}
+.sg-movida.si{color:var(--comp)}
+.sg-movida.no{color:var(--esp)}
+.sg-acciones{display:flex;flex-wrap:wrap;gap:var(--e-2);margin-top:var(--e-3)}
+.sg-op{padding:0 var(--e-3)}
+.sg-op svg.i{width:16px;height:16px;color:var(--texto-2)}
+.sg-op.sg-hecha{border-color:var(--comp);color:var(--comp)}
+.sg-op.sg-hecha svg.i{color:var(--comp)}
+.sg-op.sg-peligro{color:var(--venc);border-color:var(--borde-fuerte)}
+.sg-op.sg-peligro svg.i{color:var(--venc)}
+.sg-op.sg-peligro:hover{background:var(--venc-f)}
+.sg-confirma{margin:0 0 var(--e-4);color:var(--texto-2)}
+
+@media (max-width:599px){
+  /* Sin iconos en los botones de un toque: caben dos filas y no tres */
+  .sg-op{padding:0 var(--e-3)}
+  .sg-op svg.i{display:none}
+}
+@media (max-width:359px){
+  .sg-acciones{gap:6px}
+  .sg-op{padding:0 10px}
+}
+@media (min-width:1024px){
+  body[data-ruta="seguimiento"] .pantalla{max-width:860px}
+}

@@ -266,7 +266,7 @@ export function describir(h) {
   return 'Hizo un cambio.';
 }
 
-async function hojaAsignar(app, t, acciones, recargar) {
+export async function hojaAsignar(app, t, acciones, recargar) {
   const gente = await app.datos.integrantes(t.espacioId);
   const papeles = [['principal', 'Principal'], ['secundario', 'Secundario'], ['colaborador', 'Colaborador']];
   if (acciones.has('asignar_supervision')) papeles.push(['supervisor', 'Supervisor'], ['aprobador', 'Aprobador']);

@@ -14,7 +14,22 @@
 <link rel="stylesheet" href="css/p-tareas.css">
 <link rel="stylesheet" href="css/p-grupos.css">
 <link rel="stylesheet" href="css/p-fase3.css">
+<link rel="stylesheet" href="css/p-seguimiento.css">
 <link rel="stylesheet" href="estilos.css">
+<!-- Arranque rápido: lo que la app necesita al abrir se pide todo A LA VEZ (no en cascada, import por import). -->
+<link rel="preload" href="lib/supabase-2.119.0.js" as="script">
+<link rel="modulepreload" href="js/app.mjs"><link rel="modulepreload" href="js/config.mjs"><link rel="modulepreload" href="js/cliente.mjs"><link rel="modulepreload" href="js/estratega/util.mjs">
+<link rel="modulepreload" href="js/estratega/analista.mjs"><link rel="modulepreload" href="js/util.mjs"><link rel="modulepreload" href="js/local.mjs"><link rel="modulepreload" href="js/datos.mjs">
+<link rel="modulepreload" href="js/componentes.mjs"><link rel="modulepreload" href="js/qr.mjs"><link rel="modulepreload" href="js/pantallas/entrada.mjs"><link rel="modulepreload" href="js/estratega/tipos.mjs">
+<link rel="modulepreload" href="js/estratega/priorizador.mjs"><link rel="modulepreload" href="js/estratega/dependencias.mjs"><link rel="modulepreload" href="js/estratega/optimizador.mjs"><link rel="modulepreload" href="js/estratega/contexto.mjs">
+<link rel="modulepreload" href="js/estratega/planificador.mjs"><link rel="modulepreload" href="js/estratega/propuestas.mjs"><link rel="modulepreload" href="js/estratega/delegador.mjs"><link rel="modulepreload" href="js/estratega/guia.mjs">
+<link rel="modulepreload" href="js/estratega/supervisor.mjs"><link rel="modulepreload" href="js/estratega/riesgos.mjs"><link rel="modulepreload" href="js/estratega/calidad.mjs"><link rel="modulepreload" href="js/estratega/interprete.mjs">
+<link rel="modulepreload" href="js/estratega/estratega.mjs"><link rel="modulepreload" href="js/estratega/index.mjs"><link rel="modulepreload" href="js/estratega-app.mjs"><link rel="modulepreload" href="js/propuesta-ui.mjs">
+<link rel="modulepreload" href="js/local-fase3.mjs"><link rel="modulepreload" href="js/datos-fase3.mjs"><link rel="modulepreload" href="js/pantallas/listas.mjs"><link rel="modulepreload" href="js/pantallas/notas.mjs">
+<link rel="modulepreload" href="js/pantallas/recordatorios.mjs"><link rel="modulepreload" href="js/pantallas/crear.mjs"><link rel="modulepreload" href="js/pantallas/tareas.mjs"><link rel="modulepreload" href="js/pantallas/centro.mjs">
+<link rel="modulepreload" href="js/pantallas/ejecucion.mjs"><link rel="modulepreload" href="js/pantallas/calendario.mjs"><link rel="modulepreload" href="js/pantallas/detalle.mjs"><link rel="modulepreload" href="js/pantallas/grupos.mjs">
+<link rel="modulepreload" href="js/tema.mjs"><link rel="modulepreload" href="js/pantallas/ajustes.mjs"><link rel="modulepreload" href="js/pantallas/invitacion.mjs"><link rel="modulepreload" href="js/sincronizar.mjs">
+<link rel="modulepreload" href="js/datos-arrastre.mjs"><link rel="modulepreload" href="js/pantallas/seguimiento.mjs">
 <script>/* Modo oscuro antes de pintar (sin destello blanco); js/tema.mjs lo maneja después. */
 try{var t=localStorage.getItem('paso-a-paso-tema');if(t==='oscuro'||(t!=='claro'&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.setAttribute('data-tema','oscuro');document.documentElement.style.colorScheme='dark';}}catch(e){}</script>
 </head>
@@ -62,6 +77,7 @@ try{var t=localStorage.getItem('paso-a-paso-tema');if(t==='oscuro'||(t!=='claro'
   <symbol id="i-circulo" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/></symbol>
   <symbol id="i-enfoque" viewBox="0 0 24 24"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/><circle cx="12" cy="12" r="2.5"/></symbol>
   <symbol id="i-flecha" viewBox="0 0 24 24"><path d="M5 12h13M13 6.5l5.5 5.5-5.5 5.5"/></symbol>
+  <symbol id="i-arrastre" viewBox="0 0 24 24"><path d="M4 16.5c.8-4.6 4.3-7.5 9-7.5h6.5"/><path d="M16 5.5L19.5 9 16 12.5"/><path d="M4 20h9"/></symbol>
   <symbol id="i-lista-pasos" viewBox="0 0 24 24"><path d="M10 6.5h10M10 12h10M10 17.5h10"/><circle cx="5" cy="6.5" r="1.4"/><circle cx="5" cy="12" r="1.4"/><circle cx="5" cy="17.5" r="1.4"/></symbol>
 </svg>
 

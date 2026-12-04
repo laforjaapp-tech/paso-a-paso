@@ -73,13 +73,46 @@ export async function sesionActual() {
   yo = data?.session?.user?.id ?? null;
   if (!yo && (esErrorDeRed(error) || !intentarServidor())) {
     // Sin internet y con la llave vencida: se entra con lo guardado (la sesión se renueva al volver la red).
-    try {
-      const guardada = JSON.parse(globalThis.localStorage?.getItem('paso-a-paso-sesion') ?? 'null');
-      const u = guardada?.user ?? guardada?.currentSession?.user;
-      if (u?.id) { yo = u.id; marcarRed(false); return { user: u, sinConexion: true }; }
-    } catch { /* sin sesión guardada */ }
+    const u = usuarioGuardado();
+    if (u) { yo = u.id; marcarRed(false); return { user: u, sinConexion: true }; }
   }
   return data?.session ?? null;
+}
+/** La persona de la sesión que Supabase dejó guardada en el teléfono (sin preguntar a nadie), o null. */
+function usuarioGuardado() {
+  try {
+    const guardada = JSON.parse(globalThis.localStorage?.getItem('paso-a-paso-sesion') ?? 'null');
+    const u = guardada?.user ?? guardada?.currentSession?.user;
+    return u?.id ? u : null;
+  } catch { return null; }
+}
+
+// ── Abrir rápido: pintar con lo guardado y refrescar después ──
+// El autenticador activo se recuerda por persona para no preguntarlo al servidor antes de pintar.
+const CLAVE_AUTENTICADOR = 'paso-a-paso-autenticador-activo';
+function recordarAutenticador(activo) {
+  try {
+    if (activo && yo) globalThis.localStorage?.setItem(CLAVE_AUTENTICADOR, yo);
+    else globalThis.localStorage?.removeItem(CLAVE_AUTENTICADOR);
+  } catch { /* sin almacenamiento: se preguntará cada vez */ }
+}
+const autenticadorRecordado = (id) => { try { return globalThis.localStorage?.getItem(CLAVE_AUTENTICADOR) === id; } catch { return false; } };
+
+let copiasPrimero = false;
+/** Mientras está encendido, las lecturas devuelven la copia del teléfono si la hay (sin esperar al servidor). */
+export const usarCopiasPrimero = (si) => { copiasPrimero = Boolean(si); };
+
+/**
+ * Lo necesario para pintar la app sin tocar la red: sesión guardada + autenticador ya activo + copias de perfil y espacios.
+ * Devuelve { usuario, perfil, espacios } o null si falta algo (entonces se arranca por el camino de siempre).
+ */
+export async function loGuardadoParaAbrir() {
+  const u = usuarioGuardado();
+  if (!u || !autenticadorRecordado(u.id)) return null;
+  yo = u.id;
+  const [perfil, espacios] = await Promise.all(['perfil', 'espacios'].map((c) => local.leer('copias', claveCopia(c)).catch(() => null)));
+  if (!perfil || !espacios) { yo = null; return null; }
+  return { usuario: { id: u.id, correo: u.email ?? '' }, perfil: perfil.v, espacios: espacios.v };
 }
 export const alCambiarSesion = (fn) => sb.auth.onAuthStateChange((_ev, s) => { yo = s?.user?.id ?? null; fn(s); });
 
@@ -132,6 +165,7 @@ export async function entrarConCodigo(correo, codigo) {
 
 export async function salir() {
   await sb.auth.signOut();
+  recordarAutenticador(false);
   yo = null;
   // Lo guardado para usar sin internet es de esta persona: se borra al cerrar sesión.
   await local.vaciar('copias').catch(() => {});
@@ -143,10 +177,15 @@ export async function iniciarAutenticador() {
   if (!fila?.url) throw new Error('El servidor no devolvió el código QR.');
   return { secreto: fila.secreto, url: fila.url };
 }
-export const confirmarAutenticador = async (codigo) => Boolean(await rpc('confirmar_autenticador', { p_codigo: String(codigo).replace(/\D/g, '') }));
+export async function confirmarAutenticador(codigo) {
+  const listo = Boolean(await rpc('confirmar_autenticador', { p_codigo: String(codigo).replace(/\D/g, '') }));
+  if (listo) recordarAutenticador(true);
+  return listo;
+}
 export const desactivarAutenticador = async (codigo) => Boolean(await rpc('desactivar_autenticador', { p_codigo: String(codigo).replace(/\D/g, '') }));
 export async function estadoAutenticador() {
   const [f] = lista(await rpc('estado_autenticador'));
+  recordarAutenticador(Boolean(f?.activo));
   return { activo: Boolean(f?.activo), pendiente: Boolean(f?.pendiente), activadoEn: f?.activado_en ?? null };
 }
 
@@ -379,19 +418,22 @@ export const terminarTrabajo = (sesionId) => escribir('terminarTrabajo', { sesio
 export const estadoParaMotor = (op = {}) => conCopia('motor', () => leerEstadoParaMotor(op));
 async function leerEstadoParaMotor({ ahora = new Date(), espacios = null } = {}) {
   const esp = espacios ?? await leerMisEspacios();
+  // Todo lo que no depende entre sí va a la vez (en el celular cada ida y vuelta al servidor cuesta).
+  // Personas: yo + integrantes de los grupos donde puedo asignar (nivel ≥ 30).
+  const conGente = esp.filter((x) => !x.esPersonal && x.nivel >= 30);
+  const [bandejas, apr, abiertasCrudas, gente, per] = await Promise.all([
+    Promise.all(['vencidas', 'hoy', 'proximas'].map((g) => leerBandeja(g, { filtros: {}, cursor: null, limite: 200, ahora }))),
+    leerBandeja('aprobaciones', { filtros: {}, cursor: null, limite: 50, ahora }),
+    // Abiertas de los espacios (la base solo deja ver las de mis espacios), las más próximas primero.
+    sb.from('tareas').select(COLS_TAREA).is('eliminada_en', null).in('estado', ABIERTOS)
+      .order('fecha_limite', { ascending: true, nullsFirst: false }).limit(300),
+    Promise.all(conGente.map((e) => leerIntegrantes(e.id))),
+    miPerfil(),
+  ]);
   const mias = new Set();
-  const aprobaciones = [];
-  for (const g of ['vencidas', 'hoy', 'proximas']) {
-    const { filas } = await leerBandeja(g, { filtros: {}, cursor: null, limite: 200, ahora });
-    filas.forEach((f) => mias.add(f.tareaId));
-  }
-  {
-    const { filas } = await leerBandeja('aprobaciones', { filtros: {}, cursor: null, limite: 50, ahora });
-    aprobaciones.push(...filas);
-  }
-  // Abiertas de los espacios (la base solo deja ver las de mis espacios), las más próximas primero.
-  const abiertas = lista(ok(await sb.from('tareas').select(COLS_TAREA).is('eliminada_en', null).in('estado', ABIERTOS)
-    .order('fecha_limite', { ascending: true, nullsFirst: false }).limit(300)));
+  for (const { filas } of bandejas) filas.forEach((f) => mias.add(f.tareaId));
+  const aprobaciones = [...apr.filas];
+  const abiertas = lista(ok(abiertasCrudas));
   const porId = new Map(abiertas.map((t) => [t.id, t]));
   const faltan = [...mias].filter((id) => !porId.has(id));
   if (faltan.length) (await enTrozos(faltan, (t) => sb.from('tareas').select(COLS_TAREA).in('id', t))).forEach((t) => porId.set(t.id, t));
@@ -424,15 +466,13 @@ async function leerEstadoParaMotor({ ahora = new Date(), espacios = null } = {})
     };
   });
 
-  // Personas: yo + integrantes de los grupos donde puedo asignar (nivel ≥ 30).
   const personas = new Map([[yo, { id: yo, nombre: 'Tú', espacios: [] }]]);
-  for (const e of esp.filter((x) => !x.esPersonal && x.nivel >= 30)) {
-    for (const p of await leerIntegrantes(e.id)) {
+  conGente.forEach((e, i) => {
+    for (const p of gente[i]) {
       if (!personas.has(p.usuarioId)) personas.set(p.usuarioId, { id: p.usuarioId, nombre: p.usuarioId === yo ? 'Tú' : p.nombre, espacios: [] });
       if (p.nivel >= 20) personas.get(p.usuarioId).espacios.push(e.id);
     }
-  }
-  const per = await miPerfil();
+  });
   return { usuarioId: yo, miNombre: per.nombre, tareas, personas: [...personas.values()], espacios: esp, aprobaciones };
 }
 
@@ -476,6 +516,10 @@ const claveCopia = (c) => `${yo ?? 'nadie'}:${c}`;
 
 /** Lee del servidor y guarda la copia; si no hay internet, devuelve la copia guardada. */
 async function conCopia(clave, leerServidor, { sinCopia = null, meta = null } = {}) {
+  if (copiasPrimero) { // abriendo la app: se pinta con lo guardado y luego se refresca desde el servidor
+    const c = await local.leer('copias', claveCopia(clave)).catch(() => null);
+    if (c) return c.v;
+  }
   if (intentarServidor()) {
     await esperarCola();
     try {

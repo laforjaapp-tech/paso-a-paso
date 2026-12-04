@@ -5,6 +5,7 @@
 import { ico, filaBandeja, vacio, cargando } from '../componentes.mjs';
 import { esc, fechaLocalISO, sumarDias, PRIORIDAD_TEXTO, PAPELES } from '../util.mjs';
 import { abrir as abrirCrear } from './crear.mjs';
+import { pendientes as pendientesDeAyer } from '../datos-arrastre.mjs';
 
 const PAGINA = 20;
 const EN_TIEMPO = ['pendiente', 'en_espera']; // lo que se ordena por fecha; en progreso y bloqueadas van aparte
@@ -81,6 +82,7 @@ export async function pintar(cont, app) {
 
   cont.innerHTML = `<div class="tr">
     <header class="cabeza tr-cabeza"><h1><span class="tr-largo">Mis responsabilidades</span><span class="tr-corto" aria-hidden="true">Mis tareas</span></h1>
+      <a class="btn suave sg-acceso" href="#seguimiento" aria-label="Seguimiento" title="Pendientes de días anteriores">${ico('arrastre')}<span class="sg-acceso-t">Seguimiento</span><span class="cuenta roja" data-sg-n hidden></span></a>
       <a class="btn-icono solo-movil" href="#calendario" aria-label="Ver calendario" title="Calendario">${ico('cal')}</a>${app.botonPerfil()}</header>
     <div class="segmento filtro" role="tablist" aria-label="Qué tareas ver">
       ${[['todo', 'Todo'], ['compartidas', 'Compartidas'], ['supervisas', 'Supervisas']].map(([k, v]) => `<button role="tab" aria-selected="${filtro === k}" class="${filtro === k ? 'sel' : ''}" data-filtro="${k}">${v}</button>`).join('')}
@@ -96,6 +98,15 @@ export async function pintar(cont, app) {
     <div class="lista-bandeja tr-lista" aria-live="polite">${cargando()}</div></div>`;
 
   const repintar = () => pintar(cont, app);
+  // Acceso «Seguimiento (N)»: el número llega aparte para no demorar la lista.
+  pendientesDeAyer({ ahora: hoy }).then(({ filas }) => {
+    const n = cont.querySelector('[data-sg-n]');
+    const a = cont.querySelector('.sg-acceso');
+    if (!n || !a) return;
+    n.hidden = !filas.length;
+    n.textContent = filas.length > 99 ? '99+' : String(filas.length);
+    a.setAttribute('aria-label', filas.length ? `Seguimiento (${filas.length})` : 'Seguimiento');
+  }).catch(() => {});
   cont.querySelectorAll('[data-filtro]').forEach((b) => { b.onclick = () => { filtro = b.dataset.filtro; foco = null; repintar(); }; });
   cont.querySelector('[data-quitar-foco]')?.addEventListener('click', () => { foco = null; repintar(); });
   cont.querySelector('[data-quitar-filtros]')?.addEventListener('click', () => { espacioFiltro = papelFiltro = prioridadFiltro = fechaFiltro = ''; repintar(); });
