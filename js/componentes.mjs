@@ -43,25 +43,27 @@ export function medidor(hechas, total, unidad, nota = 'Avanza con cada parte. La
     <div class="barra-prog"><i class="barra-avance" style="width:${pct}%"></i></div>${nota ? `<p class="nota">${esc(nota)}</p>` : ''}</div>`;
 }
 
-/** Renglón de la bandeja (Mis responsabilidades). `t` viene de mis_responsabilidades (camelCase). */
+/**
+ * Una tarea en las listas: tarjeta CERRADA COMO CARPETA (regla del dueño). Afuera solo el color de su categoría,
+ * el título y el avance («3 de 9» con su barra); nunca el contenido. Si no tiene partes, se marca de un toque.
+ * Lo demás (estado, prioridad, quién más la hace) está al abrirla. `t` viene de mis_responsabilidades (camelCase).
+ */
 export function filaBandeja(t, { espacios = new Map(), hoy = new Date(), sel = false } = {}) {
-  const { attr, chip } = colorCat(t);
+  const { attr } = colorCat(t);
+  const [, nombreCat] = colorDeTarea(t);
   const conPartes = (t.partesTotal ?? 0) > 0;
   const hecha = t.estado === 'completada';
   const v = textoVence(t.fechaLimite, t.hora, hoy);
   const esp = espacios.get(t.espacioId);
-  const izq = conPartes
-    ? anillo(t.progreso ?? 0)
-    : `<button class="marcar" data-accion="completar" data-id="${esc(t.tareaId)}" data-version="${t.version ?? ''}" aria-label="${hecha ? 'Completada' : 'Dar por terminada'}" ${hecha ? 'disabled' : ''}>${check}</button>`;
-  return `<div class="fila${hecha ? ' hecha marcado' : ''}${sel ? ' sel' : ''}" ${attr} data-ir="tarea/${esc(t.tareaId)}" tabindex="0" role="link">
-    ${izq}
-    <div class="cuerpo"><div class="titulo">${esc(t.titulo)}</div>
-      <div class="meta">${chip}${esp && !esp.esPersonal ? `<span class="punto">${esc(esp.nombre)}</span>` : ''}${v.texto ? `<span class="${v.vencida ? 'rojo' : ''}">${esc(v.texto)}</span>` : ''}
-        ${t.estado !== 'pendiente' && !hecha ? chipEstado(t.estado) : ''}${hecha ? chipEstado('completada') : ''}${chipPrioridad(t.prioridad)}
-        ${t.compartida ? `<span class="etq-discreta">${ico('grupos')}Compartida</span>` : ''}
-        ${(t.misPapeles ?? []).includes('supervisor') ? `<span class="etq-discreta">${ico('supervision')}Supervisas</span>` : ''}</div>
-      ${conPartes ? miniMedidor(t.partesHechas, t.partesTotal, t.progreso ?? 0) : ''}
-    </div></div>`;
+  const derecha = conPartes
+    ? `<span class="cosa-cuenta">${t.partesHechas ?? 0} de ${t.partesTotal}</span>`
+    : `<button class="marcar" data-accion="completar" data-id="${esc(t.tareaId)}" data-version="${t.version ?? ''}" aria-label="${hecha ? 'Completada' : `Dar por terminada: ${esc(t.titulo)}`}" ${hecha ? 'disabled' : ''}>${check}</button>`;
+  const sub = [v.texto && !hecha ? `<span class="${v.vencida ? 'rojo' : ''}">${esc(v.texto)}</span>` : '', esp && !esp.esPersonal ? `<span>${esc(esp.nombre)}</span>` : '',
+    t.estado === 'bloqueada' ? '<span>Bloqueada</span>' : t.estado === 'en_espera' ? '<span>En espera</span>' : ''].filter(Boolean).join('');
+  return `<div class="cosa${hecha ? ' hecha marcado' : ''}${sel ? ' sel' : ''}" ${attr} data-ir="tarea/${esc(t.tareaId)}" tabindex="0" role="link">
+    <div class="cosa-arriba"><span class="pildora-cat" role="img" aria-label="${esc(nombreCat)}" title="${esc(nombreCat)}"></span><span class="cosa-titulo">${esc(t.titulo)}</span>${derecha}</div>
+    ${sub ? `<div class="cosa-sub">${sub}</div>` : ''}
+    ${conPartes ? `<div class="barra-prog" aria-hidden="true"><i style="width:${t.progreso ?? 0}%"></i></div>` : ''}</div>`;
 }
 
 /** Renglón compacto del Centro de Ejecución. `f` = {tarea, minutos, nivel, ...}. */

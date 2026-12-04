@@ -4,7 +4,7 @@
 
 :root{
   /* ---------- Superficies y texto ---------- */
-  --fondo:#F4F6F9;            /* fondo general: gris frío muy claro */
+  --fondo:#EEF0F5;            /* fondo general: gris frío claro (las tarjetas blancas resaltan con aire) */
   --superficie:#FFFFFF;       /* listas, hojas, campos */
   --superficie-2:#EDF0F4;     /* rellenos suaves, pistas, segmentos */
   --superficie-3:#E3E7ED;     /* hover sobre superficie-2 */
@@ -21,6 +21,14 @@
   --primario-texto:#23395B;   /* texto e iconos en color de marca sobre superficies */
   --sobre-primario:#FFFFFF;
   --foco:#3D6CB8;             /* anillo de foco del teclado */
+
+  /* ---------- Cabecera azul noche (estilo C «Tarjetas con respiro», decisión del dueño) ---------- */
+  --banda:#23395B;                       /* fondo de la cabecera de cada pantalla */
+  --sobre-banda:#FFFFFF;                 /* título y texto sobre la cabecera */
+  --sobre-banda-2:rgba(255,255,255,.78); /* fecha, subtítulos y metadatos sobre la cabecera */
+  --banda-suave:rgba(255,255,255,.14);   /* píldoras y botones sobre la cabecera */
+  --banda-suave-2:rgba(255,255,255,.24); /* al pasar por encima */
+  --banda-pista:rgba(255,255,255,.22);   /* pista de la barra de avance sobre la cabecera */
 
   /* ---------- Estados (texto / fondo). Siempre con icono y palabra, nunca solo color ---------- */
   --pend:#4C5867;  --pend-f:#ECEFF3;   /* Pendiente */
@@ -50,34 +58,43 @@
   --flotante:#17202C; --sobre-flotante:#FFFFFF;      /* aviso flotante */
   --qr-fondo:#FFFFFF;                                 /* el QR se queda blanco en los dos modos */
 
-  /* ---------- Letra: 6 tamaños + 1 de exhibición (solo cronómetro y «Un paso a la vez») ---------- */
+  /* ---------- Letra: 6 tamaños + 1 de exhibición (solo cronómetro y «Un paso a la vez»). Letra grande: estilo C ---------- */
   --letra:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Helvetica Neue",Arial,sans-serif;
   --letra-mono:ui-monospace,"Cascadia Mono",Consolas,monospace;
-  --t-xs:.75rem;     /* 12 — contadores, marcas */
-  --t-sm:.875rem;    /* 14 — metadatos, notas, etiquetas */
-  --t-md:1rem;       /* 16 — texto y títulos de fila */
-  --t-lg:1.125rem;   /* 18 — subtítulos, título destacado */
-  --t-xl:1.5rem;     /* 24 — título de pantalla (celular) */
-  --t-2xl:2rem;      /* 32 — título de pantalla (PC) y título en enfoque */
-  --t-display:clamp(2.5rem,6vw,3.5rem);
+  --t-xs:.8125rem;   /* 13 — contadores, marcas */
+  --t-sm:.9375rem;   /* 15 — metadatos, notas, etiquetas */
+  --t-md:1.0625rem;  /* 17 — texto y títulos de tarjeta */
+  --t-lg:1.25rem;    /* 20 — subtítulos, título destacado */
+  --t-xl:1.75rem;    /* 28 — título de pantalla (celular) */
+  --t-2xl:2.125rem;  /* 34 — título de pantalla (PC) y título en enfoque */
+  --t-display:clamp(2.75rem,7vw,3.75rem);
   --p-normal:400; --p-media:500; --p-semi:600; --p-fuerte:700;
   --alto-linea:1.45; --alto-titulo:1.2;
 
   /* ---------- Espacios: escala de 4 ---------- */
-  --e-1:4px; --e-2:8px; --e-3:12px; --e-4:16px; --e-5:20px; --e-6:24px; --e-8:32px; --e-10:40px; --e-12:48px;
+  --e-1:4px; --e-2:8px; --e-3:12px; --e-4:16px; --e-5:20px; --e-6:24px; --e-7:28px; --e-8:32px; --e-10:40px; --e-12:48px; --e-16:64px;
+  --aire:16px;               /* separación entre tarjetas */
+  --borde-pantalla:20px;     /* margen lateral de la pantalla en el celular */
+  --relleno-tarjeta:22px;    /* relleno interior de una tarjeta */
+  --solape:56px;             /* cuánto se mete la primera tarjeta en la cabecera azul */
 
   /* ---------- Radios (todo redondeado; nada cuadrado) ---------- */
-  --r-1:6px; --r-2:10px; --r-3:14px; --r-4:20px; --r-pildora:999px;
+  --r-1:6px; --r-2:10px; --r-3:16px; --r-4:24px; --r-5:32px; --r-pildora:999px;
+  --r-tarjeta:24px;          /* tarjetas grandes */
+  --r-banda:32px;            /* esquinas de la cabecera azul */
 
-  /* ---------- Sombras (pocas y suaves: la jerarquía la dan el espacio y la letra) ---------- */
+  /* ---------- Sombras (suaves: la jerarquía la dan el aire, la letra y la tarjeta) ---------- */
   --sombra-1:0 1px 2px rgba(23,32,44,.06);
-  --sombra-2:0 1px 2px rgba(23,32,44,.05),0 6px 18px rgba(23,32,44,.07);
-  --sombra-3:0 12px 36px rgba(23,32,44,.20);
+  --sombra-2:0 1px 2px rgba(23,32,44,.04),0 8px 24px rgba(23,32,44,.08);
+  --sombra-3:0 16px 44px rgba(23,32,44,.22);
+  --sombra-tarjeta:0 1px 2px rgba(23,32,44,.04),0 10px 30px rgba(23,32,44,.07);
 
   /* ---------- Medidas ---------- */
   --toque:44px;              /* área mínima tocable */
-  --ancho-lectura:680px;     /* columna centrada (enfoque, formularios) */
-  --ancho-nav:200px;         /* barra lateral en PC (decisión del dueño) */
+  --toque-c:48px;            /* botones y campos cómodos */
+  --ancho-lectura:720px;     /* columna centrada de lectura (todas las pantallas en PC) */
+  --ancho-nav:208px;         /* barra lateral angosta en PC */
+  --alto-nav:64px;           /* menú inferior flotante del celular */
 
   /* ---------- Movimiento ---------- */
   --mov-rapido:120ms; --mov:200ms; --curva:cubic-bezier(.2,.7,.2,1);
@@ -88,7 +105,9 @@
 
 /* ---------- Modo oscuro: el mismo azul noche, de noche ---------- */
 :root[data-tema="oscuro"]{
-  --fondo:#0E131B; --superficie:#151C26; --superficie-2:#1D2531; --superficie-3:#27303D;
+  --fondo:#0D1219; --superficie:#161D28; --superficie-2:#1E2633; --superficie-3:#28313F;
+  --banda:#1A2A45; --sobre-banda:#FFFFFF; --sobre-banda-2:rgba(255,255,255,.74);
+  --banda-suave:rgba(255,255,255,.10); --banda-suave-2:rgba(255,255,255,.18); --banda-pista:rgba(255,255,255,.16);
   --borde:#273140; --borde-fuerte:#3A4659;
   --texto:#E8ECF2; --texto-2:#A7B1C0; --texto-3:#8E99AA;
   --primario:#34548A; --primario-hover:#3E62A0; --primario-suave:#1E2B42; --primario-texto:#A9C2EA; --sobre-primario:#FFFFFF;
@@ -111,7 +130,8 @@
   --flotante:#E8ECF2; --sobre-flotante:#0E131B;
   --sombra-1:0 1px 2px rgba(0,0,0,.35);
   --sombra-2:0 1px 2px rgba(0,0,0,.3),0 6px 18px rgba(0,0,0,.3);
-  --sombra-3:0 12px 36px rgba(0,0,0,.55);
+  --sombra-3:0 16px 44px rgba(0,0,0,.6);
+  --sombra-tarjeta:0 1px 2px rgba(0,0,0,.3),0 10px 30px rgba(0,0,0,.32);
   color-scheme:dark;
 }
 

@@ -194,14 +194,17 @@ export function htmlFormTarea({ texto = '', espacios = [], estado = estadoInicia
   const esp = espacios.length > 1
     ? grupo('espacio', '¿En qué espacio?', espacios.map((e) => boton('espacio', e.id, esc(nombreEsp(e)), e.id === estado.espacio)).join(''))
     : '';
-  return `<div class="hoja-cab"><h2>Nueva tarea</h2>${espacios.length === 1 ? `<span class="punto${espacios[0].esPersonal ? ' p-personal' : ''} cr-un-espacio">${esc(nombreEsp(espacios[0]))}</span>` : ''}</div>
+  return `<div class="hoja-cab"><h2>Nueva tarea</h2>${espacios.length === 1 ? `<span class="punto${espacios[0].esPersonal ? ' p-personal' : ''} cr-un-espacio">${esc(nombreEsp(espacios[0]))}</span>` : ''}
+      <button class="btn-icono cr-cerrar" type="button" data-cerrar-hoja aria-label="Cancelar">${ico('cerrar')}</button></div>
     <form class="form-hoja cr" novalidate>
-      <label class="campo"><span>¿Qué hay que hacer?</span><input name="titulo" value="${esc(texto)}" maxlength="200" required autofocus placeholder="Escribe la tarea" autocomplete="off" enterkeyhint="done"></label>
-      <label class="campo"><span>Detalle <small>(opcional)</small></span><textarea name="descripcion" rows="2" maxlength="10000" placeholder="Lo que deba saber quien la haga"></textarea></label>
+      <div class="cr-textos">
+        <label class="campo"><span class="oculto-visual">¿Qué hay que hacer?</span><input name="titulo" value="${esc(texto)}" maxlength="200" required autofocus placeholder="Ponle un nombre" autocomplete="off" enterkeyhint="done"></label>
+        <label class="campo"><span class="oculto-visual">Detalle (opcional)</span><textarea name="descripcion" rows="2" maxlength="10000" placeholder="Detalle (opcional)"></textarea></label>
+      </div>
       ${chipsFecha(estado.fecha, hoy)}
       ${esp}
       <p class="cr-sugerido" aria-live="polite"></p>
-      <button type="button" class="btn fantasma cr-mas" data-mas-opciones aria-expanded="false" aria-controls="cr-opciones"><span class="cr-chev" aria-hidden="true">${ico('abajo')}</span>Más opciones</button>
+      <p class="nota-info">${ico('lista-pasos')}<span>Al crearla se abre, y ahí vas agregando una por una lo que lleva.</span></p>
       <div class="cr-opciones" id="cr-opciones" hidden>
         ${chipsHora(estado.hora, Boolean(estado.fecha))}
         ${chipsPrioridad(estado.prioridad)}
@@ -212,7 +215,8 @@ export function htmlFormTarea({ texto = '', espacios = [], estado = estadoInicia
         <div class="lugar-pasos"></div>
       </div>
       <p class="error" role="alert" hidden></p>
-      <div class="hoja-pie"><button class="btn sec" type="button" data-cerrar-hoja>Cancelar</button><button class="btn prim" type="submit">${ico('check')}Guardar</button></div>
+      <div class="hoja-pie"><button type="button" class="btn fantasma cr-mas izq" data-mas-opciones aria-expanded="false" aria-controls="cr-opciones">Más opciones<span class="cr-chev" aria-hidden="true">${ico('abajo')}</span></button>
+        <button class="btn prim" type="submit">Crear y abrir</button></div>
     </form>`;
 }
 
@@ -332,8 +336,10 @@ async function formTarea(app, texto = '') {
         } catch { faltas.push('el recordatorio'); }
       }
       app.cerrarHoja();
-      app.aviso(faltas.length ? `Tarea creada, pero no se pudo guardar ${faltas.join(' ni ')}.` : momento ? 'Tarea creada. Te avisaremos a tiempo.' : 'Tarea creada.', faltas.length ? 'error' : 'ok');
+      app.aviso(faltas.length ? `Tarea creada, pero no se pudo guardar ${faltas.join(' ni ')}.` : momento ? 'Tarea creada. Te avisaremos a tiempo.' : 'Tarea creada. Agrega lo que lleva, uno por uno.', faltas.length ? 'error' : 'ok');
       await app.cambio();
+      // «Crear y abrir»: se abre por dentro con el campo «Escribe y pulsa Enter» listo.
+      app._abrirParaAgregar = id;
       app.ir(`tarea/${id}`);
     };
   });

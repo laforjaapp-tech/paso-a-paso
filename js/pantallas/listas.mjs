@@ -208,8 +208,8 @@ export const pintar = mostrar;
 async function pintarMisListas(cont, app) {
   const espacio = filtroEspacio(app);
   const puedeCrear = app.espacios.some((e) => e.nivel >= 30);
-  cont.innerHTML = `<header class="cabeza"><div class="titulos"><h1>Listas de compras</h1></div>${app.botonPerfil()}</header>
-    ${selectorF3('listas')}
+  cont.innerHTML = `<header class="banda"><div class="cabeza"><div class="titulos"><h1>Listas de compras</h1></div>${app.botonPerfil()}</div>
+    ${selectorF3('listas')}</header>
     <div class="herramientas-f3">${selectorEspacio(app, espacio)}
       ${puedeCrear ? `<button class="btn prim" type="button" data-nueva>${ico('mas')}Nueva lista</button>` : ''}</div>
     <div class="lugar-listas">${cargando()}</div>`;
@@ -233,16 +233,15 @@ async function pintarMisListas(cont, app) {
       const t = totales[i];
       const e = esps.get(l.espacioId);
       const pct = pctAvance(t);
-      return `<div class="fila-c lista-fila" data-ir="lista/${esc(l.id)}" tabindex="0" role="link">
-        <span class="ico-f3">${ico('bolsa')}</span>
-        <div class="cuerpo"><div class="titulo">${esc(l.nombre)}</div>
-          <div class="meta"><span>${esc(textoTipo(l.tipo))}</span>${e && !e.esPersonal ? `<span class="punto">${esc(e.nombre)}</span>` : ''}
-            ${t ? `<span class="${t.productos && t.pendientes === 0 ? 'listo' : ''}">${esc(textoAvance(t))}</span>` : ''}${porEnviar(l)}</div>
-          ${t?.productos ? `<div class="barra-prog" aria-hidden="true"><i style="width:${pct}%"></i></div>` : ''}</div>
-        ${ico('chev', 'class="i chev"')}</div>`;
+      // Cerrada como carpeta: tipo, nombre y avance («2 de 6»); los productos se ven al abrirla.
+      return `<div class="cosa lista-fila" data-ir="lista/${esc(l.id)}" tabindex="0" role="link">
+        <div class="cosa-arriba"><span class="ico-f3">${ico('bolsa')}</span><span class="cosa-titulo">${esc(l.nombre)}</span>
+          ${t ? `<span class="cosa-cuenta${t.productos && t.pendientes === 0 ? ' listo' : ''}">${esc(textoAvance(t).replace(/ comprados$/, ''))}</span>` : ''}</div>
+        <div class="cosa-sub"><span>${esc(textoTipo(l.tipo))}</span>${e && !e.esPersonal ? `<span>${esc(e.nombre)}</span>` : ''}${porEnviar(l)}</div>
+        ${t?.productos ? `<div class="barra-prog" aria-hidden="true"><i style="width:${pct}%"></i></div>` : ''}</div>`;
     }).join('');
     lugar.innerHTML = `<div class="seccion compacta"><div class="seccion-cab"><h2>${estado.archivadas ? 'Archivadas' : 'Mis listas'} <span class="cuenta">${listas.length}</span></h2></div>
-      <div class="grupo-filas">${filas}</div></div>
+      <div class="pila">${filas}</div></div>
       <div class="pie-listas">${estado.archivadas ? '<button class="btn fantasma" type="button" data-activas>Volver a mis listas</button>' : '<button class="btn fantasma" type="button" data-archivadas>Ver archivadas</button>'}</div>`;
   }
   lugar.querySelector('[data-nueva]')?.addEventListener('click', () => abrirNuevaLista(app));
@@ -296,6 +295,7 @@ export function abrirNuevaLista(app, nombreInicial = '') {
 const POR_PAGINA = 50;
 // Páginas abiertas por lista y estado (se conservan al refrescar en vivo).
 const paginas = new Map();
+const comprasAbiertas = new Set(); // listas con «Ver los comprados» abierto (se respeta al refrescar)
 const llavePag = (id, est) => `${id}:${est}`;
 
 async function leerProductos(id, est) {
@@ -369,22 +369,25 @@ async function pintarLista(cont, app, id, real = cont) {
   const t = comp.totales ?? pend.totales;
   const p = permisosLista(app, l);
   const e = p.espacio;
-  cont.innerHTML = `<div class="barra-sup"><a class="btn-icono" href="#listas" aria-label="Volver a mis listas">${ico('atras')}</a>
+  // Abierta por dentro (estilo C): cabecera azul con nombre, «2 de 6» y su barra; debajo UNA tarjeta con el campo
+  // «Escribe y pulsa Enter» (uno por uno) y lo que falta por comprar; lo comprado queda plegado.
+  cont.innerHTML = `<div class="banda solapa banda-lista"><div class="barra-sup"><a class="btn fantasma" href="#listas" aria-label="Volver a mis listas">${ico('atras')}<span>Listas</span></a>
       <span class="medio">${e ? esc(nombreEspacio(e)) : ''}</span>
       <button class="btn-icono" type="button" data-opciones-lista aria-label="Opciones de la lista">${ico('mas-opc')}</button></div>
     <header class="cabeza-lista"><h1>${esc(l.nombre)}</h1>
       <div class="meta-lista"><span>${esc(textoTipo(l.tipo))}</span><b>${esc(textoAvance(t))}</b>${porEnviar(l)}</div>
-      ${t.productos ? `<div class="barra-prog" role="progressbar" aria-label="Comprado" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pctAvance(t)}"><i style="width:${pctAvance(t)}%"></i></div>` : ''}</header>
+      ${t.productos ? `<div class="barra-prog" role="progressbar" aria-label="Comprado" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pctAvance(t)}"><i style="width:${pctAvance(t)}%"></i></div>` : ''}</header></div>
+    <section class="tarjeta dentro-lista" aria-label="Productos">
     ${p.archivada ? `<div class="aviso info">${ico('caja')}<span>Esta lista está archivada: solo se puede ver.</span>${p.editarLista ? '<button class="btn" type="button" data-desarchivar>Desarchivar</button>' : ''}</div>` : ''}
     ${p.agregar ? `<form class="agregar agregar-producto" data-agregar autocomplete="off">
-      <input name="nombre" maxlength="200" placeholder="Escribe el producto…" aria-label="Producto que hay que comprar" enterkeyhint="done">
-      <button class="btn prim" type="submit" aria-label="Agregar producto">${ico('mas')}<span class="solo-ancho">Agregar</span></button></form>
+      <input name="nombre" maxlength="200" placeholder="Escribe y pulsa Enter" aria-label="Producto que hay que comprar" enterkeyhint="enter">
+      <button class="btn-redondo" type="submit" aria-label="Agregar producto">${ico('mas')}</button></form>
       <div class="rapidos-f3">
         <div class="chips chips-rapidos" role="group" aria-label="Cantidad y unidad" data-cantidad></div>
         ${p.responsable ? '<div class="chips chips-rapidos" role="group" aria-label="¿Quién lo compra?" data-quien hidden></div>' : ''}
         <div class="chips chips-rapidos frecuentes-f3" role="group" aria-label="Agregar de un toque" data-frecuentes hidden></div>
       </div>` : ''}
-    <div class="lugar-productos"></div>`;
+    <div class="lugar-productos"></div></section>`;
 
   const lugar = cont.querySelector('.lugar-productos');
   const productos = { pendientes: pend.productos, noHay: nohay.productos, comprados: comp.productos };
@@ -484,9 +487,17 @@ function filaProducto(pr, p) {
 
 function pintarProductos(lugar, app, l, t, ps, siguiente, p, real) {
   const cont = () => real;
-  const sec = (titulo, lista, clave, extra = '') => (lista.length ? `<div class="seccion compacta"><div class="seccion-cab"><h2>${titulo} <span class="cuenta">${clave === 'pend' ? t.pendientes : clave === 'nohay' ? t.noHay : t.comprados}</span></h2>${extra}</div>
-    <div class="grupo-filas">${lista.map((x) => filaProducto(x, p)).join('')}</div>
-    ${siguiente[clave] != null ? `<div class="mas-paginas"><button class="btn sec" type="button" data-mas="${clave}">Ver más</button></div>` : ''}</div>` : '');
+  const filasDe = (lista, clave) => `<div class="dt-filas">${lista.map((x) => filaProducto(x, p)).join('')}</div>
+    ${siguiente[clave] != null ? `<div class="mas-paginas"><button class="btn sec" type="button" data-mas="${clave}">Ver más</button></div>` : ''}`;
+  const verComp = comprasAbiertas.has(l.id);
+  const sec = (titulo, lista, clave) => {
+    if (!lista.length) return '';
+    if (clave === 'pend') return filasDe(lista, clave);
+    if (clave === 'nohay') return `<h3 class="sub-dentro">${titulo} <span class="cuenta">${t.noHay}</span></h3>${filasDe(lista, clave)}`;
+    // Lo comprado, plegado: «Ver los 3 comprados».
+    return `<div class="ver-hechas"><button type="button" data-ver-comprados aria-expanded="${verComp}" aria-controls="comprados-${esc(l.id)}">${verComp ? 'Ocultar lo comprado' : `Ver ${t.comprados === 1 ? 'el comprado' : `los ${t.comprados} comprados`}`}${ico('abajo')}</button></div>
+      <div class="lista-comprados" id="comprados-${esc(l.id)}" ${verComp ? '' : 'hidden'}>${filasDe(lista, clave)}</div>`;
+  };
 
   const total = ps.pendientes.length + ps.noHay.length + ps.comprados.length;
   const vacioHTML = !total ? vacio('bolsa', 'La lista está vacía', p.agregar ? 'Escribe arriba lo que hay que comprar. Cada quien marca lo que compra y todos lo ven.' : 'Todavía no hay productos en esta lista.')
@@ -505,6 +516,14 @@ function pintarProductos(lugar, app, l, t, ps, siguiente, p, real) {
 
   lugar.innerHTML = `${listo}${vacioHTML}${sec('Por comprar', ps.pendientes, 'pend')}${sec('No hay', ps.noHay, 'nohay')}${sec('Comprados', ps.comprados, 'comp')}${totales}`;
 
+  lugar.querySelector('[data-ver-comprados]')?.addEventListener('click', (ev) => {
+    if (comprasAbiertas.has(l.id)) comprasAbiertas.delete(l.id); else comprasAbiertas.add(l.id);
+    const abrir = comprasAbiertas.has(l.id);
+    const b = ev.currentTarget;
+    b.setAttribute('aria-expanded', String(abrir));
+    b.firstChild.textContent = abrir ? 'Ocultar lo comprado' : `Ver ${t.comprados === 1 ? 'el comprado' : `los ${t.comprados} comprados`}`;
+    lugar.querySelector('.lista-comprados').hidden = !abrir;
+  });
   lugar.querySelectorAll('[data-mas]').forEach((b) => {
     b.onclick = async () => {
       const est = { pend: 'pendiente', nohay: 'no_hay', comp: 'comprado' }[b.dataset.mas];

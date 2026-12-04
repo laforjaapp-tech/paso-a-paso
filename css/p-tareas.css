@@ -1,21 +1,18 @@
-/* Paso a Paso — estilos propios de TAREAS, DETALLE, CALENDARIO y CREAR (Etapa 2 del rediseño).
+/* Paso a Paso — estilos propios de TAREAS, DETALLE, CALENDARIO y CREAR (estilo C «Tarjetas con respiro»).
    Solo variables de css/tokens.css y piezas de css/componentes.css. Clases propias con prefijo:
-   tr- (Mis responsabilidades) · dt- (detalle) · cal- (calendario) · cr- (crear). */
+   tr- (Mis tareas) · dt- (detalle abierto por dentro) · cal- (calendario) · cr- (crear). */
 
-/* =================== Mis responsabilidades =================== */
-.cabeza.tr-cabeza{align-items:center;padding-bottom:0}
-.tr-cabeza h1{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* =================== Mis tareas =================== */
+.tr-titulo-fila{display:flex;align-items:center;gap:var(--e-2)}
+.tr-titulo-fila h1{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tr-corto{display:none}
-@media (max-width:399px){.tr-largo{display:none}.tr-corto{display:inline}}
-.tr-filtros{display:flex;gap:var(--e-2);align-items:center;overflow-x:auto;scrollbar-width:none;margin:var(--e-2) calc(-1 * var(--e-4)) 0;padding:2px var(--e-4)}
-.tr-filtros::-webkit-scrollbar{display:none}
-.tr-filtros .chip.selector{flex:none}
-.tr-filtros .chip.selector.tr-activo{background:var(--primario-suave);border-color:var(--primario-texto);color:var(--primario-texto)}
-.tr-filtros .chip.selector.tr-activo select,.tr-filtros .chip.selector.tr-activo svg.i{color:var(--primario-texto)}
-.tr-quitar{flex:none}
-.tr-lista{margin-top:var(--e-1)}
-.tr-col>.tr-sec:first-child{margin-top:var(--e-4)}
-.tr-sec .seccion-cab{padding-bottom:var(--e-1)}
+.tr-pestanas{display:flex;align-items:center;gap:var(--e-2);flex-wrap:wrap;margin-top:var(--e-5)}
+.tr-pestanas .segmento{margin-top:0}
+.tr-btn-filtros.activo{background:var(--sobre-banda);color:var(--banda)}
+.tr-btn-filtros .cuenta{min-width:22px;height:22px;background:var(--primario-suave);color:var(--primario-texto)}
+.tr-lista{margin-top:0}
+.tr-col>.tr-sec:first-child{margin-top:0}
+.tr-sec .seccion-cab{padding-bottom:var(--e-2)}
 .tr-plegar{display:inline-flex;align-items:center;gap:var(--e-2);min-height:var(--toque);padding:0 var(--e-2) 0 0;font-size:var(--t-sm);font-weight:var(--p-semi);color:var(--texto-2);border-radius:var(--r-2)}
 .tr-plegar:hover{color:var(--texto)}
 .tr-chev,.dt-chev,.cr-chev{display:inline-flex;color:var(--texto-3);transition:transform var(--mov-rapido)}
@@ -23,115 +20,99 @@
 .tr-sec.plegada .tr-chev{transform:rotate(-90deg)}
 .tr-sec.plegada .seccion-cab{padding-bottom:0}
 .tr-titulo-ap{font-size:var(--t-md);font-weight:var(--p-semi);overflow-wrap:anywhere}
+.fila-aprobar.cosa{padding:var(--e-4) var(--e-5)}
 .fila-aprobar .meta .estado{font-size:var(--t-xs)}
+/* Dentro de una tarjeta agrupada (p. ej. «Lo tuyo en este grupo»), las tareas son renglones */
+.grupo-filas>.cosa{border-radius:0;box-shadow:none;border-top:1px solid var(--borde);padding:var(--e-3) var(--e-5)}
+.grupo-filas>.cosa:first-child{border-top:0}
 
-/* =================== Detalle de tarea =================== */
-.dt{padding-bottom:128px}
-.dt-barra{position:sticky;top:0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:var(--e-2);padding:var(--e-2) 0;margin:0 calc(-1 * var(--e-2));background:var(--fondo)}
-.dt-volver{color:var(--texto-2);padding:0 var(--e-3) 0 var(--e-2)}
-.dt-volver:hover{color:var(--texto)}
-.dt-titulo{margin-top:var(--e-2);overflow-wrap:anywhere}
-.dt-chips{display:flex;flex-wrap:wrap;gap:var(--e-2);margin-top:var(--e-3);align-items:center}
-.dt-chips .estado,.dt-chips .etq-discreta,.dt-chips .prio{min-height:30px;padding:3px var(--e-3) 3px 10px;border-radius:var(--r-pildora);font-size:var(--t-sm)}
+/* =================== Detalle: abierta por dentro =================== */
+.dt{padding-bottom:var(--e-10)}
+.dt-banda .banda-fila{margin-bottom:var(--e-4)}
+.dt-cat{background:var(--banda-suave);color:var(--sobre-banda)}
+.dt-cat::before{background:var(--cat,var(--sobre-banda))}
+.dt-cerrar{min-height:var(--toque);padding:0 var(--e-5)}
+.dt-titulo{overflow-wrap:anywhere}
+.dt-banda .banda-sub span[aria-hidden]{opacity:.6}
+.dt-vencida{color:var(--sobre-banda);background:var(--venc);padding:0 var(--e-2);border-radius:var(--r-pildora);font-weight:var(--p-semi)}
+.dt-dentro{padding:var(--e-4) var(--e-4) var(--e-3)}
+.dt-dentro>.agregar{margin:0 0 var(--e-2)}
+.dt-filas .fila{min-height:60px;padding:var(--e-2) var(--e-2) var(--e-2) 0;border-top-color:var(--borde)}
+.dt-filas .fila .cuerpo{padding-top:11px}
+.dt-filas .fila:hover{background:none}
+.dt-hechas{margin-top:var(--e-1)}
+.dt-dentro .ver-hechas{margin-top:var(--e-1)}
+.dt-sin{text-align:center;padding:var(--e-5) var(--e-3)}
+.dt-chips{display:flex;flex-wrap:wrap;gap:var(--e-2);align-items:center}
+.dt-chips .estado,.dt-chips .etq-discreta,.dt-chips .prio{min-height:32px;padding:3px var(--e-3) 3px 10px;border-radius:var(--r-pildora);font-size:var(--t-sm)}
 .dt-chips .estado svg.i,.dt-chips .etq-discreta svg.i{width:16px;height:16px}
 .dt-chips .prio{border:1px solid var(--borde)}
 .dt-chips .dt-fecha.rojo{color:var(--venc);border-color:var(--venc-f);background:var(--venc-f)}
-/* Acciones principales: abajo, al alcance del pulgar (celular); bajo el título en pantallas anchas */
-.dt-acciones{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;justify-content:flex-end;align-items:center;gap:var(--e-2);padding:var(--e-3) var(--e-4) calc(var(--e-3) + env(safe-area-inset-bottom));background:var(--superficie);border-top:1px solid var(--borde)}
-.dt-acciones .pista{flex:1;min-width:0;font-size:var(--t-sm);color:var(--texto-2);line-height:1.3;display:flex;align-items:center;gap:6px}
+/* Acciones principales: compactas, bajo la tarjeta (no flotan) */
+.dt-acciones{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:var(--e-2);margin-top:var(--e-5);padding:0 var(--e-1)}
+.dt-acciones .pista{flex:1 1 100%;min-width:0;font-size:var(--t-sm);color:var(--texto-2);line-height:1.35;display:flex;align-items:center;gap:6px}
 .dt-acciones .pista svg.i{width:18px;height:18px;color:var(--comp)}
+/* «Más detalles»: lo secundario, plegado */
+.dt-mas{margin-top:var(--e-6)}
+.dt-mas>summary{justify-content:center;gap:var(--e-2);min-height:var(--toque-c);width:max-content;margin:0 auto;padding:0 var(--e-5);border-radius:var(--r-pildora);background:var(--superficie);color:var(--texto);font-size:var(--t-sm);box-shadow:var(--sombra-1)}
+.dt-mas>summary:hover{background:var(--superficie-2)}
+.dt-mas[open]>summary{margin-bottom:var(--e-5)}
+.dt-mas[open]>summary .dt-chev{transform:rotate(180deg)}
 .dt-sec{margin-top:var(--e-6)}
 .dt-sec>.seccion-cab{padding-left:var(--e-1)}
-.dt-texto{margin:0;padding:var(--e-3) var(--e-4);background:var(--superficie);border:1px solid var(--borde);border-radius:var(--r-3);white-space:pre-line;overflow-wrap:anywhere}
+.dt-texto{margin:0;padding:var(--e-4) var(--e-5);background:var(--superficie);border-radius:var(--r-tarjeta);box-shadow:var(--sombra-tarjeta);white-space:pre-line;overflow-wrap:anywhere}
 .dt-papel{flex:none}
-.dt-datos .dt-dato{display:flex;align-items:center;justify-content:space-between;gap:var(--e-3);min-height:52px;padding:var(--e-2) var(--e-4);border-top:1px solid var(--borde);color:inherit;text-decoration:none}
+.dt-datos .dt-dato{display:flex;align-items:center;justify-content:space-between;gap:var(--e-3);min-height:56px;padding:var(--e-2) var(--e-5);border-top:1px solid var(--borde);color:inherit;text-decoration:none}
 .dt-datos .dt-dato:first-child{border-top:0}
 .dt-dato>span{font-size:var(--t-sm);color:var(--texto-2);flex:none}
 .dt-dato>b{font-weight:var(--p-semi);text-align:right;min-width:0;overflow-wrap:anywhere}
 .dt-enlace>b{flex:1;color:var(--primario-texto)}
 .dt-enlace svg.i{width:18px;height:18px;color:var(--texto-3)}
 .dt-enlace:hover{background:var(--superficie-2)}
-.dt-tiempo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--e-2) var(--e-4);padding:var(--e-3) var(--e-4);background:var(--superficie);border:1px solid var(--borde);border-radius:var(--r-3)}
+.dt-tiempo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--e-2) var(--e-4);padding:var(--e-4) var(--e-5);background:var(--superficie);border-radius:var(--r-tarjeta);box-shadow:var(--sombra-tarjeta)}
 .dt-cifra span{display:block;font-size:var(--t-sm);color:var(--texto-2)}
 .dt-cifra b{font-size:var(--t-lg);font-variant-numeric:tabular-nums}
 .dt-cifra b.rojo{color:var(--venc)}
 .dt-barra-tiempo{grid-column:1/-1;height:8px;margin-top:var(--e-1)}
 .dt-barra-tiempo.pasada i{background:var(--venc)}
-.dt-sec .medidor{margin-top:0;margin-bottom:var(--e-3)}
 .dt-sec .fila-c .chev{display:inline-flex;color:var(--texto-3)}
 .dt-sec .fila-c .chev svg.i{width:18px;height:18px}
 .dt-nota-deps{display:flex;align-items:center;gap:6px;margin:0 var(--e-1) var(--e-2)}
 .dt-nota-deps svg.i{width:16px;height:16px;color:var(--bloq)}
-.dt-evid{max-width:none;border:1px dashed var(--borde-fuerte);border-radius:var(--r-3)}
+.dt-evid{max-width:none;border:1px dashed var(--borde-fuerte);border-radius:var(--r-tarjeta)}
 .dt-evid>svg.i{background:var(--superficie-2);color:var(--texto-2)}
 .dt-historial>summary{justify-content:flex-start;gap:var(--e-2);padding:0 var(--e-1);color:var(--texto-2)}
 .dt-historial>summary h2{font-size:var(--t-sm);color:var(--texto-2);font-weight:var(--p-semi)}
-.dt-chev{transform:rotate(-90deg)}
+.dt-historial .dt-chev{transform:rotate(-90deg)}
 .dt-historial[open] .dt-chev{transform:none}
 .dt-historial[open]>summary{margin-bottom:var(--e-2)}
+.dt-sec>.nota{margin:var(--e-2) var(--e-1) 0}
 
 /* =================== Calendario =================== */
-.cabeza.cal-cabeza{align-items:center}
+.cal-cabeza .cabeza{align-items:center}
 .cal-cabeza .fecha{margin:0}
 .cal-cabeza h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cal-dia-sec.libre{margin-top:var(--e-2)}
-.cal-dia-sec.libre .seccion-cab{padding-bottom:0;border-bottom:1px solid var(--borde)}
+.cal-dia-sec.libre{margin-top:var(--e-3)}
+.cal-dia-sec.libre .seccion-cab{padding-bottom:0}
 .cal-dia-sec h2 .etq{font-size:var(--t-xs)}
 .cal-libre{font-size:var(--t-sm);color:var(--texto-3)}
 .cal-tits{display:none}
-.cal-pista{margin:var(--e-2) var(--e-1) 0}
+.cal-pista{margin:var(--e-3) var(--e-1) 0}
 .cal-dia.con .n{font-weight:var(--p-fuerte)}
 
 /* =================== Crear (hoja del +) =================== */
-.cr-mas{align-self:flex-start;margin-left:calc(-1 * var(--e-2))}
-.cr-chev{transform:rotate(-90deg);color:inherit}
-.cr-mas.abierto .cr-chev{transform:none}
-.cr-opciones{display:flex;flex-direction:column;gap:var(--e-4);padding-top:var(--e-4);border-top:1px solid var(--borde)}
+.cr-cerrar{margin-left:auto;margin-right:calc(-1 * var(--e-2))}
+.cr-textos{display:flex;flex-direction:column;gap:var(--e-3)}
+.cr-mas .cr-chev{color:inherit}
+.cr-mas.abierto .cr-chev{transform:rotate(180deg)}
+.cr-opciones{display:flex;flex-direction:column;gap:var(--e-5);padding-top:var(--e-5);border-top:1px solid var(--borde)}
 .cr-opciones[hidden]{display:none}
 .cr-opciones .nota{margin:calc(-1 * var(--e-2)) 0 0}
 .cr-un-espacio{margin:0}
 .cr input[type=time]:disabled{background:var(--superficie-2);color:var(--texto-3)}
-
-/* =================== Tamaños de pantalla =================== */
-@media (max-width:379px){
-  .dt-acciones{flex-wrap:wrap;row-gap:6px}
-  .dt-acciones .pista{flex-basis:100%}
-  .dt-acciones .btn{padding:0 var(--e-3);gap:6px}
-}
-@media (max-width:339px){.dt-volver span{display:none}}
-@media (min-width:600px) and (max-width:767px){
-  .dt-acciones{padding-left:calc(50% - 336px);padding-right:calc(50% - 336px)}
-}
-/* Pantallas anchas: las acciones van bajo el título (no flotan) */
-@media (min-width:768px){
-  .dt{padding-bottom:var(--e-10)}
-  .dt-titulo{font-size:var(--t-2xl)}
-  .dt-acciones{position:static;margin-top:var(--e-5);padding:var(--e-3) var(--e-3) var(--e-3) var(--e-4);border:1px solid var(--borde);border-radius:var(--r-3)}
-  .tr-filtros{margin-left:0;margin-right:0;padding-left:0;padding-right:0;flex-wrap:wrap;overflow:visible}
-}
-/* PC: Tareas usa el ancho en dos columnas; el detalle se abre a pantalla completa con «Volver» (sin dividir). */
-@media (min-width:1024px){
-  body[data-ruta="tareas"] .pantalla,body[data-ruta="calendario"] .pantalla{max-width:1160px}
-  .tr-columnas.dos{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,380px);column-gap:var(--e-8);align-items:start}
-  body.con-lateral[data-ruta="tarea"] .app{grid-template-columns:var(--ancho-nav) minmax(0,1fr)}
-  body[data-ruta="tarea"] #principal{display:none}
-  body.con-lateral[data-ruta="tarea"] .panel-detalle{grid-column:2;grid-row:1;border-left:0;background:none;height:auto;min-height:100vh;position:static;overflow:visible;padding:0 var(--e-10) var(--e-10)}
-  .dt{max-width:var(--ancho-lectura);margin:0 auto}
-  .dt-barra{margin:0 calc(-1 * var(--e-2));padding:var(--e-4) 0}
-  .cal-grilla .cal-dia{min-height:104px;align-items:stretch;justify-content:flex-start;padding:var(--e-1) var(--e-1) var(--e-2);text-align:left}
-  .cal-grilla .cal-dia .n{align-self:flex-start}
-  .cal-grilla .cal-dia .puntos,.cal-grilla .cal-dia .mas{display:none}
-  .cal-tits{display:flex;flex-direction:column;gap:2px;min-width:0}
-  .cal-tit{display:block;font-size:var(--t-xs);font-weight:var(--p-semi);line-height:1.35;padding:2px 6px 2px var(--e-2);border-radius:var(--r-1);background:var(--superficie-2);box-shadow:inset 3px 0 0 var(--cat);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .cal-tit.hecha{text-decoration:line-through;color:var(--texto-3)}
-  .cal-tit-mas{font-size:var(--t-xs);color:var(--texto-2);font-weight:var(--p-semi);padding-left:var(--e-1)}
-}
-.dt-sec>.nota{margin:var(--e-2) var(--e-1) 0}
-
-/* =================== Crear y editar: casi todo con un toque =================== */
 .cr .chips.elegir{position:relative}
 .cr-fecha-otra{position:absolute;left:0;bottom:0;width:1px;height:1px;opacity:0;pointer-events:none;border:0;padding:0}
-.cr-fecha-otra.visible{position:static;width:auto;height:var(--toque);opacity:1;pointer-events:auto;border:1px solid var(--borde-fuerte);border-radius:var(--r-pildora);padding:0 var(--e-3);background:var(--superficie)}
+.cr-fecha-otra.visible{position:static;width:auto;height:var(--toque-c);opacity:1;pointer-events:auto;border:1px solid var(--borde-fuerte);border-radius:var(--r-pildora);padding:0 var(--e-3);background:var(--superficie)}
 .cr .chip-op svg.i{width:18px;height:18px}
 .cr .chip-op .prio{margin-right:2px}
 .cr .chip-op.sel .prio{color:var(--sobre-primario)}
@@ -140,3 +121,26 @@
 .cr-sugerido svg.i{width:18px;height:18px;color:var(--primario-texto)}
 .cr-pasos{margin:0;padding-left:var(--e-6);font-size:var(--t-sm);color:var(--texto-2);line-height:1.6}
 .cr-grupo .nota{margin:0}
+
+/* =================== Tamaños de pantalla =================== */
+@media (max-width:379px){
+  .dt-acciones .btn{padding:0 var(--e-4);gap:6px}
+  .tr-pestanas .segmento button{padding:0 var(--e-4)}
+}
+@media (max-width:359px){.tr-largo{display:none}.tr-corto{display:inline}}
+@media (min-width:768px){
+  .dt-titulo{font-size:var(--t-2xl)}
+}
+/* PC: el detalle se abre a pantalla completa en la columna de lectura (sin dividir). */
+@media (min-width:1024px){
+  body.con-lateral[data-ruta="tarea"] .app{grid-template-columns:var(--ancho-nav) minmax(0,1fr)}
+  body[data-ruta="tarea"] #principal{display:none}
+  body.con-lateral[data-ruta="tarea"] .panel-detalle{grid-column:2;grid-row:1;justify-self:center;width:100%;max-width:calc(var(--ancho-lectura) + 2 * var(--e-10));border-left:0;background:none;height:auto;min-height:100vh;position:static;overflow:visible;padding:var(--e-6) var(--e-10) var(--e-10)}
+  .cal-grilla .cal-dia{min-height:96px;align-items:stretch;justify-content:flex-start;padding:var(--e-1) var(--e-1) var(--e-2);text-align:left}
+  .cal-grilla .cal-dia .n{align-self:flex-start}
+  .cal-grilla .cal-dia .puntos,.cal-grilla .cal-dia .mas{display:none}
+  .cal-tits{display:flex;flex-direction:column;gap:2px;min-width:0}
+  .cal-tit{display:block;font-size:var(--t-xs);font-weight:var(--p-semi);line-height:1.35;padding:2px 6px 2px var(--e-2);border-radius:var(--r-1);background:var(--superficie-2);box-shadow:inset 3px 0 0 var(--cat);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cal-tit.hecha{text-decoration:line-through;color:var(--texto-3)}
+  .cal-tit-mas{font-size:var(--t-xs);color:var(--texto-2);font-weight:var(--p-semi);padding-left:var(--e-1)}
+}

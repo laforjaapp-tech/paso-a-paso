@@ -28,16 +28,16 @@ export async function pintar(cont, app) {
   const { desde, hasta, etiqueta } = rango(modo, foco);
   const vistaDe = { dia: 'el día', semana: 'la semana', mes: 'el mes' }[modo];
   cont.innerHTML = `<div class="cal">
-    <header class="cabeza cal-cabeza">
-      <a class="btn-icono solo-movil" href="#tareas" aria-label="Volver a Tareas">${ico('atras')}</a>
-      <div class="titulos"><p class="fecha">Calendario</p><h1 aria-live="polite">${esc(etiqueta)}</h1></div>
-      ${app.botonPerfil()}</header>
-    <div class="cal-controles">
-      <div class="segmento" role="tablist" aria-label="Vista">${[['dia', 'Día'], ['semana', 'Semana'], ['mes', 'Mes']].map(([k, v]) => `<button role="tab" aria-selected="${modo === k}" class="${modo === k ? 'sel' : ''}" data-modo="${k}">${v}</button>`).join('')}</div>
-      <div class="cal-mover"><button class="btn-icono" data-mover="-1" aria-label="Ver ${vistaDe} anterior">${ico('atras')}</button>
-        <button class="btn sec" data-hoy>Hoy</button>
-        <button class="btn-icono" data-mover="1" aria-label="Ver ${vistaDe} siguiente">${ico('chev')}</button></div>
-    </div>
+    <header class="banda cal-cabeza">
+      <div class="cabeza"><a class="btn-icono solo-movil" href="#tareas" aria-label="Volver a Tareas">${ico('atras')}</a>
+        <div class="titulos"><p class="fecha">Calendario</p><h1 aria-live="polite">${esc(etiqueta)}</h1></div>
+        ${app.botonPerfil()}</div>
+      <div class="cal-controles">
+        <div class="segmento" role="tablist" aria-label="Vista">${[['dia', 'Día'], ['semana', 'Semana'], ['mes', 'Mes']].map(([k, v]) => `<button role="tab" aria-selected="${modo === k}" class="${modo === k ? 'sel' : ''}" data-modo="${k}">${v}</button>`).join('')}</div>
+        <div class="cal-mover"><button class="btn-icono" data-mover="-1" aria-label="Ver ${vistaDe} anterior">${ico('atras')}</button>
+          <button class="btn sec" data-hoy>Hoy</button>
+          <button class="btn-icono" data-mover="1" aria-label="Ver ${vistaDe} siguiente">${ico('chev')}</button></div>
+      </div></header>
     <div class="cal-cuerpo">${cargando()}</div></div>`;
   cont.querySelectorAll('[data-modo]').forEach((b) => { b.onclick = () => { modo = b.dataset.modo; pintar(cont, app); }; });
   cont.querySelector('[data-hoy]').onclick = () => { foco = null; pintar(cont, app); };
@@ -64,7 +64,7 @@ export async function pintar(cont, app) {
       await pintar(cont, app);
     } catch (e) { app.aviso(e, 'error'); comp.disabled = false; }
   });
-  const filas = (ts) => `<div class="grupo-filas">${ts.map((t) => filaBandeja(t, { espacios: espMap, hoy })).join('')}</div>`;
+  const filas = (ts) => `<div class="pila">${ts.map((t) => filaBandeja(t, { espacios: espMap, hoy })).join('')}</div>`;
 
   if (modo === 'mes') {
     let celdas = '';

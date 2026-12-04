@@ -332,7 +332,7 @@ export async function pintar(cont, app, grupoId) {
   if (grupoId) return pintarGrupo(raiz, app, grupoId);
   const grupos = app.espacios.filter((e) => !e.esPersonal);
   const botonCrear = (clase = 'btn suave') => el('button', { class: clase, type: 'button', onclick: () => hojaNuevoGrupo(app) }, fijo(ico('mas')), 'Crear grupo');
-  raiz.append(el('header', { class: 'cabeza' },
+  raiz.append(el('header', { class: 'banda cabeza' },
     el('div', { class: 'titulos' }, el('h1', {}, 'Grupos'),
       grupos.length ? el('p', { class: 'pg-resumen' }, `Estás en ${plural(grupos.length, 'grupo', 'grupos')}.`) : null),
     grupos.length ? botonCrear() : null, fijo(app.botonPerfil())));
@@ -351,7 +351,7 @@ export async function pintar(cont, app, grupoId) {
           el('span', { class: 'meta' }, meta, etiquetaRolNodo(g.miRol))),
         fijo(ico('chev', 'class="i chev"')));
     });
-    raiz.append(el('section', { class: 'seccion compacta', 'aria-label': 'Mis grupos' }, el('div', { class: 'grupo-filas' }, filas)));
+    raiz.append(el('section', { class: 'seccion compacta', 'aria-label': 'Mis grupos' }, el('div', { class: 'pila' }, filas)));
     contarIntegrantes(app.datos, grupos.map((g) => g.id)).then((cuentas) => {
       for (const [id, { meta, g }] of metas) {
         const n = cuentas.get(id);
@@ -417,19 +417,20 @@ async function pintarGrupo(cont, app, id) {
   const lugar = el('div', { class: 'pg-lugar', role: 'tabpanel', 'aria-label': pestanas.find(([k]) => k === v.pestana)[1] });
   const invitar = p.invitar ? el('button', { class: 'btn prim', type: 'button', onclick: () => hojaInvitar(ctx) }, fijo(ico('whats')), 'Invitar') : null;
   cont.replaceChildren(
-    el('div', { class: 'barra-sup' },
-      el('a', { class: 'btn-icono', href: '#grupos', 'aria-label': 'Volver a mis grupos', html: ico('atras') }),
-      el('span', { class: 'medio' }, 'Grupos'),
-      el('button', { class: 'btn-icono', type: 'button', 'aria-label': 'Opciones del grupo', 'aria-haspopup': 'dialog', html: ico('mas-opc'), onclick: () => hojaOpcionesGrupo(ctx) })),
-    el('header', { class: 'pg-cab' },
-      logoGrupo(g.nombre, g.tipo, 'grande'),
-      el('div', { class: 'pg-cab-txt' },
-        el('h1', {}, g.nombre),
-        el('p', { class: 'pg-cab-meta' }, `${nombreTipo(g.tipo)} · ${plural(gente.length, 'integrante', 'integrantes')}`,
-          dueno && dueno.usuarioId !== yo ? ` · Propietario: ${dueno.nombre}` : '')),
-      g.descripcion ? el('p', { class: 'pg-cab-desc' }, g.descripcion) : null,
-      el('div', { class: 'pg-cab-pie' }, el('span', { class: 'pg-turol' }, 'Tu rol', etiquetaRolNodo(g.miRol, chico)), invitar)),
-    pestanasNodo(pestanas, v.pestana, (k) => { v.pestana = k; v.enfocar = true; ctx.recargar(); }, 'Partes del grupo'),
+    el('div', { class: 'banda' },
+      el('div', { class: 'barra-sup' },
+        el('a', { class: 'btn-icono', href: '#grupos', 'aria-label': 'Volver a mis grupos', html: ico('atras') }),
+        el('span', { class: 'medio' }, 'Grupos'),
+        el('button', { class: 'btn-icono', type: 'button', 'aria-label': 'Opciones del grupo', 'aria-haspopup': 'dialog', html: ico('mas-opc'), onclick: () => hojaOpcionesGrupo(ctx) })),
+      el('header', { class: 'pg-cab' },
+        logoGrupo(g.nombre, g.tipo, 'grande'),
+        el('div', { class: 'pg-cab-txt' },
+          el('h1', {}, g.nombre),
+          el('p', { class: 'pg-cab-meta' }, `${nombreTipo(g.tipo)} · ${plural(gente.length, 'integrante', 'integrantes')}`,
+            dueno && dueno.usuarioId !== yo ? ` · Propietario: ${dueno.nombre}` : '')),
+        g.descripcion ? el('p', { class: 'pg-cab-desc' }, g.descripcion) : null,
+        el('div', { class: 'pg-cab-pie' }, el('span', { class: 'pg-turol' }, 'Tu rol', etiquetaRolNodo(g.miRol, chico)), invitar)),
+      pestanasNodo(pestanas, v.pestana, (k) => { v.pestana = k; v.enfocar = true; ctx.recargar(); }, 'Partes del grupo')),
     lugar);
   // Pestañas que no caben (celular): la elegida queda a la vista y el borde avisa que hay más.
   const tira = cont.querySelector('.pg-pestanas');

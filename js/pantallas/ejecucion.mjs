@@ -14,7 +14,7 @@ const leerUnPaso = () => { try { return localStorage.getItem(CLAVE_UN_PASO) === 
 const guardarUnPaso = (v) => { try { localStorage.setItem(CLAVE_UN_PASO, v ? '1' : '0'); } catch { /* sin guardar */ } };
 
 export async function pintar(cont, app, tareaId) {
-  cont.innerHTML = cargando();
+  if (!cont.querySelector('.enfoque')) cont.innerHTML = cargando(); // al volver a pintar la misma tarea no parpadea
   const d = await app.datos.detalleTarea(tareaId);
   if (!d) { cont.innerHTML = vacio('aviso', 'No se encontró la tarea', 'Puede que la hayan borrado o que ya no tengas acceso.', '<a class="btn sec" href="#centro">Volver</a>'); return; }
   const { tarea: t, pasos, acciones } = d;
@@ -41,12 +41,12 @@ export async function pintar(cont, app, tareaId) {
   const unidad = usaPartes ? 'partes' : 'pasos';
 
   const listaPasos = pasos.length
-    ? `<div class="grupo-filas marcables">${pasos.map((p, n) => `<div class="fila${p.hecho ? ' marcado hecha' : ''}${n === siguiente ? ' actual' : ''}">
+    ? `<div class="dt-filas marcables">${pasos.map((p, n) => `<div class="fila${p.hecho ? ' marcado hecha' : ''}${n === siguiente ? ' actual' : ''}">
         <button class="marcar" data-paso="${esc(p.id)}" data-hecho="${p.hecho}" aria-label="${p.hecho ? 'Desmarcar' : 'Marcar como hecho'}: ${esc(p.texto)}" ${puedeMarcar ? '' : 'disabled'}>${check}</button>
         <div class="cuerpo"><span class="paso-n">Paso ${n + 1}</span><div class="titulo">${esc(p.texto)}</div></div>${n === siguiente ? '<span class="etq etq-ahora">Ahora</span>' : ''}</div>`).join('')}</div>`
     : `<p class="nota-suave">${usaPartes ? `Esta tarea avanza con sus partes y subtareas: ${hechos} de ${total} hechas.` : 'Todavía no tiene pasos. Agrégalos o acepta los que sugiere el Estratega.'}</p>`;
   const agregarPaso = puedePasos && !cerrada
-    ? `<form class="agregar" data-agregar-paso><input name="texto" maxlength="500" placeholder="Agregar un paso…" aria-label="Agregar un paso"><button class="btn suave" type="submit">${ico('mas')}Agregar</button></form>` : '';
+    ? `<form class="agregar" data-agregar-paso><input name="texto" maxlength="500" placeholder="Escribe y pulsa Enter" aria-label="Agregar un paso" enterkeyhint="enter"><button class="btn-redondo" type="submit" aria-label="Agregar">${ico('mas')}</button></form>` : '';
   const pasoActual = pasos[siguiente];
   const proximo = siguiente >= 0 ? pasos.slice(siguiente + 1).find((p) => !p.hecho) : null;
   const vistaUnPaso = siguiente < 0
@@ -59,6 +59,7 @@ export async function pintar(cont, app, tareaId) {
         <p class="nota">${proximo ? `Después: ${esc(proximo.texto)}` : 'Es el último paso.'}</p></div>`;
 
   cont.innerHTML = `<div class="enfoque${unPaso ? ' modo-un-paso' : ''}" ${attr}>
+    <div class="banda solapa enfoque-banda"><div class="enfoque-ancho">
     <header class="enfoque-barra">
       <a class="btn fantasma salir" href="#centro" data-salir aria-label="Salir del enfoque">${ico('atras')}<span>Salir del enfoque</span></a>
       <div class="enfoque-herr">
@@ -67,7 +68,6 @@ export async function pintar(cont, app, tareaId) {
         <a class="btn-icono" href="#tarea/${esc(t.id)}" aria-label="Ver el detalle de la tarea" title="Detalle">${ico('mas-opc')}</a>
       </div>
     </header>
-    <div class="enfoque-centro contenido-ejec">
       <div class="migas">${chip}</div>
       <h1 class="enfoque-titulo">${esc(t.titulo)}</h1>
       <div class="crono">
@@ -75,8 +75,9 @@ export async function pintar(cont, app, tareaId) {
           ${total ? `<b class="pct" aria-label="Avance ${pct} %">${pct} %</b>` : ''}</div>
         ${total ? `<div class="barra-prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="${hechos} de ${total} ${unidad} hechos"><i style="width:${pct}%"></i></div>` : ''}
         <p class="linea-crono"><span class="vivo"></span><span class="estado-crono"></span><span class="nota-crono"></span></p>
-      </div>
-      ${unPaso ? vistaUnPaso : `<div class="pasos-enfoque">${listaPasos}${agregarPaso}</div>`}
+      </div></div></div>
+    <div class="enfoque-centro contenido-ejec">
+      ${unPaso ? `<div class="tarjeta">${vistaUnPaso}</div>` : `<div class="tarjeta pasos-enfoque">${agregarPaso}${listaPasos}</div>`}
       <div class="pie-acciones"></div>
       <div class="lugar-riesgos"></div>
       <div class="lugar-propuesta"></div>
@@ -170,7 +171,12 @@ export async function pintar(cont, app, tareaId) {
     fAg.onsubmit = async (ev) => {
       ev.preventDefault();
       if (!fAg.texto.value.trim()) return;
-      try { await app.datos.agregarPaso(t.id, fAg.texto.value); await app.cambio(); await pintar(cont, app, tareaId); } catch (e) { app.aviso(e, 'error'); }
+      try {
+        await app.datos.agregarPaso(t.id, fAg.texto.value);
+        await app.cambio();
+        await pintar(cont, app, tareaId);
+        cont.querySelector('[data-agregar-paso] input')?.focus(); // listo para el siguiente
+      } catch (e) { app.aviso(e, 'error'); }
     };
   }
 

@@ -102,10 +102,11 @@ export async function pintar(cont, app) {
   };
 
   const raiz = el('div', { class: 'pg pg-ajustes' },
-    el('div', { class: 'barra-sup' }, el('a', { class: 'btn-icono', href: '#centro', 'aria-label': 'Volver', html: ico('atras') }),
-      el('span', { class: 'medio' }, 'Ajustes'), el('span', { class: 'btn-icono', 'aria-hidden': 'true' })),
-    el('header', { class: 'pg-perfil' }, avatarNodo(app.perfil?.id, nombre || correo || '?'),
-      el('div', { class: 'pg-cab-txt' }, el('h1', {}, nombre || 'Sin nombre'), el('p', { class: 'pg-cab-meta' }, correo))),
+    el('div', { class: 'banda' },
+      el('div', { class: 'barra-sup' }, el('a', { class: 'btn-icono', href: '#centro', 'aria-label': 'Volver', html: ico('atras') }),
+        el('span', { class: 'medio' }, 'Ajustes'), el('span', { class: 'btn-icono', 'aria-hidden': 'true' })),
+      el('header', { class: 'pg-perfil' }, avatarNodo(app.perfil?.id, nombre || correo || '?'),
+        el('div', { class: 'pg-cab-txt' }, el('h1', {}, nombre || 'Sin nombre'), el('p', { class: 'pg-cab-meta' }, correo)))),
     seccionAj('Cuenta', filaAj(formNombre)),
     seccionAj('Seguridad', lugarAut),
     seccionAj('Apariencia', filaAj(el('p', { class: 'pg-etq', id: 'aj-tema' }, 'Modo de color'), interruptorTema(),

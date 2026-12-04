@@ -1,10 +1,11 @@
-// Detalle de tarea, en este orden: barra propia (Volver · ⋯) · título · estado, prioridad y fecha · descripción
-// · responsables · grupo/proyecto · tiempo estimado contra real · pasos con su avance (y subtareas) · dependencias
-// · comentarios · evidencias · historial plegado. Abajo (o bajo el título en pantallas anchas): «Comenzar» y «Dar por terminada».
+// Detalle de tarea «abierta por dentro» (estilo C, regla del dueño «todo cerrado como carpeta»): cabecera azul con
+// categoría, ⋯ y «Cerrar», título, «3 de 9» y su barra · tarjeta con el campo «Escribe y pulsa Enter» (agrega uno por
+// uno) y lo que falta para marcar; lo hecho plegado · «Comenzar» y «Dar por terminada» · «Más detalles» plegado con
+// estado, prioridad y fecha, descripción, responsables, grupo, tiempo, subtareas, dependencias, comentarios, evidencias e historial.
 // La tarea madre NUNCA se cierra sola: «Dar por terminada» se activa al 100 % o, con permiso, con un motivo.
 // En PC se abre a pantalla completa (sin dividir): ver css/p-tareas.css.
-import { ico, avatar, chipEstado, chipPrioridad, medidor, vacio, cargando, colorCat } from '../componentes.mjs';
-import { esc, textoVence, minutosTexto, PAPELES, ESTADO_TEXTO, PRIORIDAD_TEXTO } from '../util.mjs';
+import { ico, avatar, chipEstado, chipPrioridad, vacio, cargando, colorCat } from '../componentes.mjs';
+import { esc, textoVence, minutosTexto, plural, colorDeTarea, PAPELES, ESTADO_TEXTO, PRIORIDAD_TEXTO } from '../util.mjs';
 import { pedirMotivo } from './tareas.mjs';
 import { chipsFecha, chipsHora, chipsPrioridad, chipsCategoria, chipsDuracion, enlazarChips, ajustarAFecha } from './crear.mjs';
 
@@ -47,14 +48,17 @@ export function accionesSecundarias(acciones, { cerrada, enGrupo }) {
   return m;
 }
 
+const abiertoMas = new Set(); // tareas con «Más detalles» abierto (se respeta al volver a pintar)
+let enfocarRapido = null;      // tras agregar uno, el campo queda listo para el siguiente
+
 export async function pintar(cont, app, id) {
-  cont.innerHTML = cargando();
+  if (!cont.querySelector('.dt')) cont.innerHTML = cargando(); // al recargar la misma tarea no parpadea
   const d = await app.datos.detalleTarea(id);
   if (!d) { cont.innerHTML = vacio('aviso', 'No se encontró la tarea', 'Puede que la hayan borrado o que ya no tengas acceso.', '<a class="btn sec" href="#tareas">Volver a Tareas</a>'); return; }
   const { tarea: t, pasos, subtareas, responsables, comentarios, acciones } = d;
   const esp = app.espaciosPorId().get(t.espacioId);
   const v = textoVence(t.fechaLimite, t.hora);
-  const { attr, chip } = colorCat(t);
+  const { attr } = colorCat(t);
   const r = resumenTarea(d);
   const { cerrada, usaSub, hechos, total, pct, listo, puedeForzar } = r;
   const compartida = responsables.filter((x) => x.papeles.some((p) => ['principal', 'secundario', 'colaborador'].includes(p))).length > 1;
@@ -86,13 +90,31 @@ export async function pintar(cont, app, id) {
       ${est ? `<div class="barra-prog dt-barra-tiempo${real > est ? ' pasada' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pctTiempo}" aria-label="Tiempo usado: ${pctTiempo} % del estimado"><i style="width:${pctTiempo}%"></i></div>` : ''}
     </div>${!est && acciones.has('editar') ? '<p class="nota">Ponle un tiempo estimado desde «⋯ › Editar la tarea».</p>' : ''}`);
 
-  // Pasos con su avance (y subtareas, que también mueven el avance)
-  const htmlPasos = sec('pasos', `Pasos${pasos.length ? ` <span class="cuenta">${pasos.filter((p) => p.hecho).length} de ${pasos.length}</span>` : ''}`,
-    `${total ? medidor(hechos, total, usaSub ? 'partes' : 'pasos') : ''}
-    ${pasos.length ? `<div class="grupo-filas dt-pasos">${pasos.map((p, n) => `<div class="fila${p.hecho ? ' marcado hecha' : ''}"><button class="marcar" data-paso="${esc(p.id)}" data-hecho="${p.hecho}" aria-label="${p.hecho ? 'Desmarcar' : 'Marcar como hecho'}: ${esc(p.texto)}" ${acciones.has('pasos') || acciones.has('trabajar') ? '' : 'disabled'}>${check}</button>
-      <div class="cuerpo"><span class="paso-n">Paso ${n + 1}</span><div class="titulo">${esc(p.texto)}</div></div></div>`).join('')}</div>`
-      : `<p class="nota-suave">${usaSub ? 'Avanza con sus subtareas y partes.' : 'Sin pasos. Al trabajar en ella («Comenzar») puedes agregarlos o aceptar los que sugiere el Estratega.'}</p>`}`);
-  const htmlSub = (subtareas.length || acciones.has('crear_subtarea')) ? sec('subtareas', `Subtareas${subtareas.length ? ` <span class="cuenta">${subtareas.filter((s) => s.estado === 'completada').length} de ${subtareas.length}</span>` : ''}`,
+  // Por dentro (regla del dueño): arriba el campo «Escribe y pulsa Enter» que agrega UNO POR UNO; debajo lo que falta
+  // para marcar; lo hecho, plegado («Ver los 3 hechos»). Si la tarea avanza con subtareas, lo de adentro son ellas.
+  const modoSub = usaSub && !pasos.length;
+  const puedeAgregar = !cerrada && (modoSub ? acciones.has('crear_subtarea') : acciones.has('pasos'));
+  const puedeMarcarPaso = acciones.has('pasos') || acciones.has('trabajar');
+  const filaPaso = (p) => `<div class="fila${p.hecho ? ' marcado hecha' : ''}"><button class="marcar" data-paso="${esc(p.id)}" data-hecho="${p.hecho}" aria-label="${p.hecho ? 'Desmarcar' : 'Marcar como hecho'}: ${esc(p.texto)}" ${puedeMarcarPaso ? '' : 'disabled'}>${check}</button>
+      <div class="cuerpo"><div class="titulo">${esc(p.texto)}</div></div></div>`;
+  const filaSub = (s) => {
+    const vs = textoVence(s.fechaLimite, s.hora);
+    const hecha = s.estado === 'completada';
+    return `<div class="fila${hecha ? ' marcado hecha' : ''}" data-ir="tarea/${esc(s.id)}" tabindex="0" role="link"><button class="marcar" data-sub="${esc(s.id)}" data-version="${s.version}" aria-label="${hecha ? 'Completada' : 'Dar por terminada'}: ${esc(s.titulo)}" ${hecha ? 'disabled' : ''}>${check}</button>
+        <div class="cuerpo"><div class="titulo">${esc(s.titulo)}</div>${!hecha && (s.estado !== 'pendiente' || vs.texto) ? `<div class="meta">${s.estado !== 'pendiente' ? chipEstado(s.estado) : ''}${vs.texto ? `<span class="${vs.vencida ? 'rojo' : ''}">${esc(vs.texto)}</span>` : ''}</div>` : ''}</div></div>`;
+  };
+  const adentro = modoSub ? subtareas.map((s) => ({ hecho: s.estado === 'completada', html: filaSub(s) })) : pasos.map((p) => ({ hecho: p.hecho, html: filaPaso(p) }));
+  const faltan = adentro.filter((x) => !x.hecho), listos = adentro.filter((x) => x.hecho);
+  const palabraHechos = modoSub ? (listos.length === 1 ? 'la hecha' : `las ${listos.length} hechas`) : (listos.length === 1 ? 'el hecho' : `los ${listos.length} hechos`);
+  const htmlDentro = `<section class="tarjeta dt-dentro" aria-label="${modoSub ? 'Subtareas' : 'Pasos'}">
+    ${puedeAgregar ? `<form class="agregar dt-rapido" data-rapido autocomplete="off"><input name="texto" maxlength="${modoSub ? 200 : 500}" placeholder="Escribe y pulsa Enter" aria-label="${modoSub ? 'Agregar una subtarea' : 'Agregar un paso'}" enterkeyhint="enter">
+      <button class="btn-redondo" type="submit" aria-label="Agregar">${ico('mas')}</button></form>` : ''}
+    ${faltan.length ? `<div class="dt-filas">${faltan.map((x) => x.html).join('')}</div>`
+      : `<p class="nota-suave dt-sin">${adentro.length ? '¡Todo hecho por dentro!' : puedeAgregar ? 'Escribe arriba lo que lleva, uno por uno. Cada uno queda para marcar.' : usaSub ? 'Avanza con sus partes.' : 'Sin pasos.'}</p>`}
+    ${listos.length ? `<div class="ver-hechas"><button type="button" data-ver-hechas aria-expanded="false" aria-controls="dt-hechas">Ver ${palabraHechos}${ico('abajo')}</button></div>
+      <div class="dt-filas dt-hechas" id="dt-hechas" hidden>${listos.map((x) => x.html).join('')}</div>` : ''}
+  </section>`;
+  const htmlSub = !modoSub && (subtareas.length || acciones.has('crear_subtarea')) ? sec('subtareas', `Subtareas${subtareas.length ? ` <span class="cuenta">${subtareas.filter((s) => s.estado === 'completada').length} de ${subtareas.length}</span>` : ''}`,
     `${subtareas.length ? `<div class="grupo-filas">${subtareas.map((s) => {
       const vs = textoVence(s.fechaLimite, s.hora);
       const hecha = s.estado === 'completada';
@@ -101,23 +123,29 @@ export async function pintar(cont, app, id) {
     }).join('')}</div>` : '<p class="nota-suave">Divide la tarea en partes: el avance subirá con cada una. La tarea madre no se cierra sola.</p>'}
     <form class="agregar" data-form-sub hidden><input name="titulo" maxlength="200" placeholder="Nueva subtarea…" aria-label="Nueva subtarea"><button class="btn suave" type="submit">${ico('mas')}Agregar</button></form>`) : '';
 
+  const subBanda = [nombreEsp ? `<span>${esc(nombreEsp)}</span>` : '', total ? `<b>${hechos} de ${total}</b>` : '',
+    v.texto ? `<span class="${v.vencida ? 'dt-vencida' : ''}">${esc(v.texto)}</span>` : ''].filter(Boolean).join('<span aria-hidden="true">·</span>');
   cont.innerHTML = `<article class="dt" ${attr}>
-    <header class="dt-barra">
-      <button class="btn fantasma dt-volver" type="button" data-volver>${ico('atras')}<span>Volver</span></button>
-      ${menu.length ? `<button class="btn-icono" type="button" data-menu aria-label="Más acciones" aria-haspopup="dialog" title="Más acciones">${ico('mas-opc')}</button>` : ''}
+    <header class="banda solapa dt-banda">
+      <div class="banda-fila"><span class="pildora-cat con-texto dt-cat">${esc(colorDeTarea(t)[1])}</span>
+        <div class="derecha">${menu.length ? `<button class="btn-icono" type="button" data-menu aria-label="Más acciones" aria-haspopup="dialog" title="Más acciones">${ico('mas-opc')}</button>` : ''}
+          <button class="btn claro dt-cerrar" type="button" data-volver>Cerrar</button></div></div>
+      <h1 class="dt-titulo">${esc(t.titulo)}</h1>
+      ${subBanda ? `<p class="banda-sub">${subBanda}</p>` : ''}
+      ${total ? `<div class="barra-prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="${hechos} de ${total} ${usaSub ? 'partes' : 'pasos'} hechos (${pct} %)"><i style="width:${pct}%"></i></div>` : ''}
     </header>
     <div class="dt-cuerpo">
-      <div class="migas">${chip}${nombreEsp ? `<span class="punto${esp?.esPersonal ? ' p-personal' : ''}">${esc(nombreEsp)}</span>` : ''}</div>
-      <h1 class="dt-titulo">${esc(t.titulo)}</h1>
+      ${htmlDentro}
+      ${t.estado === 'bloqueada' && t.motivoEstado ? `<p class="nota-aviso">${ico('aviso')}<span>${esc(t.motivoEstado)}</span></p>` : ''}
+      <div class="dt-acciones" role="group" aria-label="Acciones principales"></div>
+
+      <details class="dt-mas" data-mas-detalles${abiertoMas.has(id) ? ' open' : ''}><summary><span>Más detalles${comentarios.length ? ` · ${plural(comentarios.length, 'comentario', 'comentarios')}` : ''}</span><span class="dt-chev" aria-hidden="true">${ico('abajo')}</span></summary>
       <div class="dt-chips">${t.estado === 'pendiente' && v.vencida ? chipEstado('vencida') : chipEstado(t.estado)}
         ${chipPrioridad(t.prioridad, 'Prioridad ') || `<span class="etq-discreta">Prioridad ${esc(PRIORIDAD_TEXTO[t.prioridad]?.[0] ?? 'normal')}</span>`}
         <span class="etq-discreta dt-fecha${v.vencida ? ' rojo' : ''}">${ico('cal')}${esc(v.texto || 'Sin fecha')}</span>
         ${t.esObligatoria ? `<span class="etq-discreta">${ico('candado')}Fecha fija</span>` : ''}
         ${compartida ? `<span class="etq-discreta">${ico('grupos')}Compartida</span>` : ''}
         ${t.requiereAprobacion ? `<span class="etq-discreta">${ico('sello')}Pide aprobación</span>` : ''}</div>
-      ${t.estado === 'bloqueada' && t.motivoEstado ? `<p class="nota-aviso">${ico('aviso')}<span>${esc(t.motivoEstado)}</span></p>` : ''}
-      <div class="dt-acciones" role="group" aria-label="Acciones principales"></div>
-
       ${t.descripcion ? sec('descripcion', 'Descripción', `<p class="dt-texto">${esc(t.descripcion)}</p>`) : ''}
       ${htmlResp}
       ${sec('grupo', 'Grupo y proyecto', `<div class="grupo-filas dt-datos">
@@ -126,7 +154,6 @@ export async function pintar(cont, app, id) {
         ${t.tareaPadreId ? `<a class="dt-dato dt-enlace" href="#tarea/${esc(t.tareaPadreId)}" data-madre><span>Parte de</span><b>la tarea madre</b>${ico('chev')}</a>` : ''}
       </div>`)}
       ${htmlTiempo}
-      ${htmlPasos}
       ${htmlSub}
       ${sec('dependencias', 'Dependencias', `<div class="dt-deps">${cargando('Revisando de qué depende…')}</div>`)}
       ${sec('comentarios', `Comentarios${comentarios.length ? ` <span class="cuenta">${comentarios.length}</span>` : ''}`, `${comentarios.length ? `<div class="grupo-filas">${comentarios.map((c) => `<div class="comentario">${avatar(c.autor, c.autorNombre, true)}<div><b>${esc(c.autorNombre)}</b><span class="cuando">${esc(cuando(c.creadoEn))}</span>
@@ -135,6 +162,7 @@ export async function pintar(cont, app, id) {
       ${sec('evidencias', 'Evidencias', `<div class="vacio chico dt-evid">${ico('foto')}<p class="vacio-t">Todavía no se pueden adjuntar fotos ni archivos</p>
         <p class="vacio-x">Llegará en una próxima versión. Por ahora, describe la prueba en un comentario.</p></div>`)}
       <details class="dt-sec dt-historial" data-historial><summary><h2>Historial</h2><span class="dt-chev" aria-hidden="true">${ico('abajo')}</span></summary><div class="grupo-filas lista-historial">${cargando()}</div></details>
+      </details>
     </div>
   </article>`;
 
@@ -180,6 +208,33 @@ export async function pintar(cont, app, id) {
     app.aviso('Subtarea terminada.');
     await recargar();
   })));
+  // Por dentro: ver lo hecho, y agregar uno por uno con Enter (el campo queda listo para el siguiente).
+  cont.querySelector('[data-ver-hechas]')?.addEventListener('click', (ev) => {
+    const b = ev.currentTarget;
+    const abrir = b.getAttribute('aria-expanded') !== 'true';
+    b.setAttribute('aria-expanded', String(abrir));
+    cont.querySelector('.dt-hechas').hidden = !abrir;
+    b.firstChild.textContent = abrir ? 'Ocultar lo hecho' : `Ver ${palabraHechos}`;
+  });
+  const fR = cont.querySelector('[data-rapido]');
+  if (fR) {
+    fR.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const texto = fR.texto.value.trim();
+      if (!texto) { fR.texto.focus(); return; }
+      fR.texto.value = '';
+      try {
+        if (modoSub) await app.datos.crearTarea({ espacioId: t.espacioId, titulo: texto, esPersonal: Boolean(esp?.esPersonal), datos: { tareaPadreId: t.id, categoria: t.categoria ?? undefined } });
+        else await app.datos.agregarPaso(t.id, texto);
+        enfocarRapido = t.id;
+        await recargar();
+      } catch (e) { app.aviso(e, 'error'); fR.texto.value = texto; fR.texto.focus(); }
+    };
+    if (enfocarRapido === t.id || app._abrirParaAgregar === t.id) { enfocarRapido = null; app._abrirParaAgregar = null; fR.texto.focus(); }
+  }
+  const mas = cont.querySelector('[data-mas-detalles]');
+  mas.addEventListener('toggle', () => { if (mas.open) abiertoMas.add(id); else abiertoMas.delete(id); });
+
   const fSub = cont.querySelector('[data-form-sub]');
   if (fSub) fSub.onsubmit = async (ev) => {
     ev.preventDefault();
@@ -206,7 +261,13 @@ export async function pintar(cont, app, id) {
           const op = b.dataset.op;
           if (op === 'editar') hojaEditar(app, t, recargar);
           else if (op === 'asignar') hojaAsignar(app, t, acciones, recargar);
-          else if (op === 'subtarea') { app.cerrarHoja(); fSub.hidden = false; fSub.scrollIntoView({ block: 'center' }); fSub.titulo.focus(); }
+          else if (op === 'subtarea') {
+            app.cerrarHoja();
+            const campo = fSub ?? fR; // si la tarea ya avanza con subtareas, se agregan arriba, en el campo rápido
+            if (fSub) { mas.open = true; fSub.hidden = false; }
+            campo.scrollIntoView({ block: 'center' });
+            (campo.titulo ?? campo.texto).focus();
+          }
         };
       });
     });

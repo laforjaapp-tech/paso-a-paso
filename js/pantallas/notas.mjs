@@ -110,8 +110,8 @@ export const pintar = mostrar;
 async function pintarNotas(cont, app) {
   const espacio = filtroEspacio(app);
   const puedeCrear = app.espacios.some((e) => e.nivel >= 30);
-  cont.innerHTML = `<header class="cabeza"><div class="titulos"><h1>Notas</h1></div>${app.botonPerfil()}</header>
-    ${selectorF3('notas')}
+  cont.innerHTML = `<header class="banda"><div class="cabeza"><div class="titulos"><h1>Notas</h1></div>${app.botonPerfil()}</div>
+    ${selectorF3('notas')}</header>
     <div class="herramientas-f3">
       <form class="agregar buscar-f3" role="search" data-buscar><input type="search" name="q" value="${esc(filtros.buscar)}" placeholder="Buscar por título" aria-label="Buscar notas por título" autocomplete="off"></form>
       ${selectorEspacio(app, espacio)}
@@ -157,16 +157,15 @@ async function pintarResultados(cont, app) {
   const esps = app.espaciosPorId();
   const fila = (n) => {
     const e = esps.get(n.espacioId);
-    const ex = extracto(n.contenido);
-    return `<div class="fila-c nota-fila" ${atributosCat(n)} data-ir="nota/${esc(n.id)}" tabindex="0" role="link">
-      <div class="cuerpo"><div class="titulo">${esc(n.titulo)}</div>${ex ? `<p class="extracto">${esc(ex)}</p>` : ''}
-        <div class="meta">${chipCat(n)}${(n.etiquetas ?? []).slice(0, 3).map((t) => `<span class="etq-discreta">#${esc(t)}</span>`).join('')}
-          ${e && !e.esPersonal ? `<span class="punto">${esc(e.nombre)}</span>` : ''}${n.tareaId ? `<span class="etq-discreta">${ico('tarea')}Ya es tarea</span>` : ''}
-          <span>${esc(cuandoCorto(n.actualizadaEn))}</span>${porEnviar(n)}</div></div></div>`;
+    // Cerrada como carpeta: color, título y cuándo; el texto se lee al abrirla (nunca el contenido afuera).
+    const sub = [e && !e.esPersonal ? `<span>${esc(e.nombre)}</span>` : '', n.tareaId ? '<span>Ya es tarea</span>' : '', porEnviar(n)].filter(Boolean).join('');
+    return `<div class="cosa nota-fila" ${atributosCat(n)} data-ir="nota/${esc(n.id)}" tabindex="0" role="link">
+      <div class="cosa-arriba"><span class="pildora-cat" role="img" aria-label="${esc(NOMBRE_CAT[n.categoria] ?? 'Sin categoría')}"></span><span class="cosa-titulo">${esc(n.titulo)}</span><span class="cosa-cuenta">${esc(cuandoCorto(n.actualizadaEn))}</span></div>
+      ${sub ? `<div class="cosa-sub">${sub}</div>` : ''}</div>`;
   };
   const fijadas = notas.filter((n) => n.fijada);
   const otras = notas.filter((n) => !n.fijada);
-  const sec = (titulo, xs) => (xs.length ? `<div class="seccion compacta"><div class="seccion-cab"><h2>${titulo} <span class="cuenta">${xs.length}</span></h2></div><div class="grupo-filas">${xs.map(fila).join('')}</div></div>` : '');
+  const sec = (titulo, xs) => (xs.length ? `<div class="seccion compacta"><div class="seccion-cab"><h2>${titulo} <span class="cuenta">${xs.length}</span></h2></div><div class="pila">${xs.map(fila).join('')}</div></div>` : '');
   lugar.innerHTML = sec('Fijadas', fijadas) + sec(fijadas.length ? 'Las demás' : (filtros.buscar || filtros.etiqueta ? 'Resultados' : 'Notas'), otras);
 }
 
@@ -234,9 +233,9 @@ async function pintarNota(cont, app, id) {
   const val = (k, def) => (v && k in v ? v[k] : def);
   const ro = editar ? '' : ' readonly';
 
-  cont.innerHTML = `<div class="barra-sup">${atras}<span class="medio">${e ? esc(nombreEspacio(e)) : ''}</span>
-      ${editar ? `<button class="btn-icono" type="button" data-opciones aria-label="Opciones de la nota">${ico('mas-opc')}</button>` : ''}</div>
-    <form class="nota-editor" data-editor novalidate>
+  cont.innerHTML = `<div class="banda solapa banda-fina"><div class="barra-sup">${atras}<span class="medio">${e ? esc(nombreEspacio(e)) : ''}</span>
+      ${editar ? `<button class="btn-icono" type="button" data-opciones aria-label="Opciones de la nota">${ico('mas-opc')}</button>` : ''}</div></div>
+    <form class="nota-editor tarjeta" data-editor novalidate>
       <label class="oculto-visual" for="titulo-nota">Título</label>
       <input id="titulo-nota" class="titulo-nota" name="titulo" maxlength="200" value="${esc(val('titulo', n.titulo))}"${ro} placeholder="Título">
       <div class="meta-nota" ${atributosCat(n)}>${chipCat(n)}<span>Escrita por ${esc(n.creadaPorNombre === 'Tú' ? 'ti' : n.creadaPorNombre ?? 'alguien')}</span><span>Actualizada ${esc(cuandoCorto(n.actualizadaEn))}</span>${porEnviar(n)}</div>

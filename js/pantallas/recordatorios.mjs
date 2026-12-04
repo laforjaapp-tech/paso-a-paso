@@ -163,8 +163,8 @@ export async function mostrar(cont, app) {
   const espacio = filtroEspacio(app);
   const puedeCrear = app.espacios.some((e) => e.nivel >= 20);
   const vistas = [['hoy', 'Hoy'], ['semana', '7 días'], ['administrar', 'Administrar']];
-  cont.innerHTML = `<header class="cabeza"><div class="titulos"><h1>Recordatorios</h1></div>${app.botonPerfil()}</header>
-    ${selectorF3('recordatorios')}
+  cont.innerHTML = `<header class="banda"><div class="cabeza"><div class="titulos"><h1>Recordatorios</h1></div>${app.botonPerfil()}</div>
+    ${selectorF3('recordatorios')}</header>
     <div class="herramientas-f3">
       <div class="chips vistas-rec" role="group" aria-label="Qué ver">${vistas.map(([k, t]) => `<button type="button" class="chip-op${estado.vista === k ? ' sel' : ''}" data-vista="${k}" aria-pressed="${estado.vista === k}">${t}</button>`).join('')}</div>
       ${selectorEspacio(app, espacio)}

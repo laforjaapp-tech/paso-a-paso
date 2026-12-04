@@ -4,7 +4,7 @@
 // - Al publicar cambia VERSION: el teléfono ve el sw.js nuevo, lo instala (vuelve a guardar todo), se borra la
 //   caché vieja y la app avisa «Hay una versión nueva · Actualizar». Súbela en cada publicación.
 // - Nunca guarda las respuestas del servidor de datos (Supabase): solo los archivos de la app.
-const VERSION = 'paso-a-paso-2026-12-04-140913';
+const VERSION = 'paso-a-paso-2026-12-04-142646';
 const ARCHIVOS = [
   './', 'index.html', 'css/tokens.css', 'css/componentes.css', 'css/p-tareas.css', 'css/p-grupos.css', 'css/p-fase3.css', 'css/p-seguimiento.css', 'estilos.css', 'manifest.json', 'icono-192.png', 'icono-512.png',
   'lib/supabase-2.119.0.js', 'lib/qrcode-generator-1.4.4.js',
