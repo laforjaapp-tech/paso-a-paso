@@ -4,8 +4,11 @@
 // - Canales privados «espacio:<id>» (Supabase Realtime, private: true). El aviso trae solo ids y versión:
 //   la app vuelve a leer con sus permisos y refresca la pantalla abierta sin parpadeos.
 // - Si Realtime falla, cada 60 s se pregunta al servidor qué cambió (cambios_desde), solo con la app a la vista.
+// - Fase 3 (listas, notas, recordatorios; ver js/CONTRATO-fase3.md): su cola se suma al aviso de «Sin conexión»,
+//   sus conflictos usan la misma hoja y sus avisos en vivo se juntan con los de las tareas.
 import { ico } from './componentes.mjs';
 import { esc } from './util.mjs';
+import * as d3 from './datos-fase3.mjs';
 
 const SONDEO_MS = 60_000;
 const REINTENTO_COLA_MS = 30_000;
@@ -18,6 +21,8 @@ let relojCola = null;
 let ultimoCambio = null;   // fecha (ISO) del último cambio visto por sondeo
 let esperaAviso = null;
 let tareasAvisadas = new Set();
+let avisosFase3 = [];         // avisos de listas/notas/recordatorios juntados en la espera de 700 ms
+let ultimoCambioF3 = null;    // igual que ultimoCambio, para cambios_desde_fase3
 let fallaba = false;
 
 /** Arranca todo después de entrar a la app (una sola vez por sesión). */
@@ -29,10 +34,13 @@ export function iniciar(ctx) {
     d.alCambiarRed((hay) => { pintarBarra(); if (hay) d.enviarCola().catch(() => {}); });
     d.alCambiarCola((info) => alCambiarCola(info));
     d.alConflicto((c) => mostrarConflicto(c));
-    window.addEventListener('online', () => { pintarBarra(); d.enviarCola().catch(() => {}); revisarCambios(true); });
+    d3.iniciarFase3();
+    d3.alCambiarColaFase3((info) => alCambiarCola(info, 'f3'));
+    d3.alConflictoFase3((c) => mostrarConflicto({ ...c, fase3: true }));
+    window.addEventListener('online', () => { pintarBarra(); d.enviarCola().catch(() => {}); d3.enviarColaFase3().catch(() => {}); revisarCambios(true); });
     window.addEventListener('offline', () => pintarBarra());
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') { d.enviarCola().catch(() => {}); if (debeSondear()) revisarCambios(true); }
+      if (document.visibilityState === 'visible') { d.enviarCola().catch(() => {}); d3.enviarColaFase3().catch(() => {}); if (debeSondear()) revisarCambios(true); }
     });
     reloj = setInterval(() => { if (debeSondear()) revisarCambios(); }, SONDEO_MS);
     relojCola = setInterval(async () => { if (await d.cuantosEnCola() && navigator.onLine !== false) d.enviarCola().catch(() => {}); }, REINTENTO_COLA_MS);
@@ -40,8 +48,14 @@ export function iniciar(ctx) {
   pintarBarra();
   actualizarCanales();
   app.datos.enviarCola().catch(() => {});
+  d3.enviarColaFase3().catch(() => {});
+  d3.cuantosEnColaFase3().then((n) => { pendientesF3 = n; pintarBarra(); }).catch(() => {});
   // Conflictos que quedaron de antes (la app se cerró sin elegir).
-  app.datos.conflictos().then((cs) => { if (cs[0]) mostrarConflicto(cs[0]); }).catch(() => {});
+  app.datos.conflictos().then(async (cs) => {
+    if (cs[0]) { mostrarConflicto(cs[0]); return; }
+    const [c3] = await d3.conflictosFase3();
+    if (c3) mostrarConflicto({ ...c3, fase3: true });
+  }).catch(() => {});
 }
 
 /** Al salir: se cierran los canales. */
@@ -49,9 +63,12 @@ export function detener() {
   for (const { canal } of canales.values()) quitarCanal(canal);
   canales.clear();
   document.getElementById('barra-red')?.remove();
+  d3.vaciarFase3(); // al cerrar sesión se borran las copias de listas, notas y recordatorios
 }
 
 // ───────────────────────────── Aviso de conexión ─────────────────────────────
+let pendientesTareas = 0;
+let pendientesF3 = 0;
 let pendientes = 0;
 function pintarBarra() {
   if (!app) return;
@@ -72,8 +89,9 @@ function pintarBarra() {
     : `<span class="girador"></span><span>Enviando ${pendientes === 1 ? 'tu cambio' : `tus ${pendientes} cambios`}…</span>`;
 }
 
-function alCambiarCola(info) {
-  pendientes = info.pendientes ?? 0;
+function alCambiarCola(info, parte = 'tareas') {
+  if (parte === 'f3') pendientesF3 = info.pendientes ?? 0; else pendientesTareas = info.pendientes ?? 0;
+  pendientes = pendientesTareas + pendientesF3;
   pintarBarra();
   if (info.errores?.length) {
     const e = info.errores[0];
@@ -91,6 +109,7 @@ const ESTADOS = { pendiente: 'Pendiente', en_progreso: 'En progreso', en_espera:
 let mostrando = null;
 async function mostrarConflicto(c) {
   if (!app || mostrando) return;
+  if (c.fase3) { mostrarConflictoFase3(c); return; }
   mostrando = c.id;
   const t = c.actual;
   const hora = (iso) => { try { return new Date(iso).toLocaleTimeString('es-DO', { hour: 'numeric', minute: '2-digit' }); } catch { return ''; } };
@@ -131,6 +150,48 @@ async function mostrarConflicto(c) {
   // Si la persona cierra la hoja sin elegir, el conflicto sigue guardado y vuelve a salir la próxima vez.
   const vigilar = setInterval(() => {
     if (!document.body.classList.contains('hoja-abierta')) { clearInterval(vigilar); mostrando = null; }
+  }, 500);
+}
+
+// Conflicto de la Fase 3 (producto de una lista o nota): la misma hoja, con lo que hay ahora en palabras.
+const ESTADOS_PRODUCTO = { pendiente: 'Por comprar', comprado: 'Comprado', no_hay: 'No hay' };
+function mostrarConflictoFase3(c) {
+  mostrando = c.id;
+  const hora = (iso) => { try { return new Date(iso).toLocaleTimeString('es-DO', { hour: 'numeric', minute: '2-digit' }); } catch { return ''; } };
+  const a = c.actual;
+  const titulo = c.que === 'nota' ? 'Otra persona cambió esta nota' : 'Otra persona cambió este producto';
+  const ahora = !a ? `<p>${c.que === 'nota' ? 'La nota' : 'El producto'} ya no está disponible (quizá lo quitaron).</p>`
+    : c.que === 'nota' ? `<p><b>${esc(a.titulo)}</b></p>`
+      : `<p><b>${esc(a.nombre ?? '')}</b></p><p>Estado: <b>${esc(ESTADOS_PRODUCTO[a.estado] ?? a.estado)}</b></p>`;
+  app.hoja(`<div class="hoja-cab"><h2>${titulo}</h2></div>
+    <p class="nota">Nada se pisó. Mira los dos y elige con cuál te quedas.</p>
+    <div class="conflicto">
+      <div class="lado"><h3>Tu cambio</h3><p>${esc(d3.describirCambioFase3(c.op))}</p><p class="nota">Hecho a las ${esc(hora(c.op?.creada))}</p></div>
+      <div class="lado"><h3>Lo que hay ahora</h3>${ahora}${c.quien ? `<p class="nota">Último cambio: ${esc(c.quien)}</p>` : ''}</div>
+    </div>
+    <p class="error" role="alert" hidden></p>
+    <div class="hoja-pie"><button class="btn sec" type="button" data-elegir="suyo">Dejar lo de ahora</button>
+      ${a ? '<button class="btn prim" type="button" data-elegir="mio">Usar mi cambio</button>' : ''}</div>`, (h) => {
+    h.querySelectorAll('[data-elegir]').forEach((b) => {
+      b.onclick = async () => {
+        h.querySelectorAll('[data-elegir]').forEach((x) => { x.disabled = true; });
+        try {
+          await d3.resolverConflictoFase3(c.id, b.dataset.elegir);
+          app.cerrarHoja();
+          app.aviso(b.dataset.elegir === 'mio' ? 'Se aplicó tu cambio.' : 'Quedó lo de la otra persona.');
+        } catch (e) {
+          if (e.code !== 'CONFLICTO') { const err = h.querySelector('.error'); err.textContent = e.message || 'No se pudo.'; err.hidden = false; h.querySelectorAll('[data-elegir]').forEach((x) => { x.disabled = false; }); return; }
+          app.cerrarHoja(); // volvió a cambiar: sale el conflicto nuevo
+        }
+        mostrando = null;
+        app.refrescar?.();
+        const [otro] = await d3.conflictosFase3().catch(() => []);
+        if (otro && otro.id !== c.id) mostrarConflicto({ ...otro, fase3: true });
+      };
+    });
+  });
+  const vigilar = setInterval(() => {
+    if (!document.body.classList.contains('hoja-abierta')) { clearInterval(vigilar); if (mostrando === c.id) mostrando = null; }
   }, 500);
 }
 
@@ -192,17 +253,28 @@ async function revisarCambios(forzar = false) {
     ultimoCambio = mayor ?? desde;
     if (nuevos || forzar) avisoDeCambio(null);
   } catch { /* sin conexión o sin la función: se intenta en la próxima vuelta */ }
+  // Fase 3 (necesita 0006: sin ella el servidor da error y se traga en silencio).
+  try {
+    const desdeF3 = ultimoCambioF3 ?? new Date(Date.now() - SONDEO_MS).toISOString();
+    const r = await d3.ponerseAlDiaFase3(desdeF3);
+    const nuevas = r.filas.filter((f) => !ultimoCambioF3 || Date.parse(f.cuando) > Date.parse(ultimoCambioF3));
+    ultimoCambioF3 = r.ultimo && (!ultimoCambioF3 || Date.parse(r.ultimo) > Date.parse(ultimoCambioF3)) ? r.ultimo : desdeF3;
+    if (nuevas.length) { avisosFase3.push(...nuevas); avisoDeCambio(null); }
+  } catch { /* sin conexión o el servidor todavía sin 0006 */ }
 }
 
 /** Llegó un aviso (ids y versión): se espera un momento por si llegan varios juntos y se refresca una vez. */
 function avisoDeCambio(payload) {
   if (payload?.tarea_id) tareasAvisadas.add(payload.tarea_id);
+  if (d3.esAvisoFase3(payload)) avisosFase3.push(payload);
   clearTimeout(esperaAviso);
   esperaAviso = setTimeout(async () => {
     const tareas = tareasAvisadas;
+    const fase3 = d3.queRefrescar(avisosFase3);
     tareasAvisadas = new Set();
+    avisosFase3 = [];
     if (!app?.datos.miId()) return;
     await app.cambio();
-    app.refrescar?.({ tareas });
+    app.refrescar?.({ tareas, fase3 });
   }, 700);
 }

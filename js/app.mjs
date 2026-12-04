@@ -15,6 +15,8 @@ import * as grupos from './pantallas/grupos.mjs';
 import * as ajustes from './pantallas/ajustes.mjs';
 import * as invitacion from './pantallas/invitacion.mjs';
 import * as listas from './pantallas/listas.mjs';
+import * as notas from './pantallas/notas.mjs';
+import * as recordatorios from './pantallas/recordatorios.mjs';
 import * as sincronizar from './sincronizar.mjs';
 import { seguirAlTelefono } from './tema.mjs';
 
@@ -30,6 +32,12 @@ const RUTAS = {
   calendario: { m: calendario, nav: 'tareas', navPC: 'calendario' },
   tarea: { m: detalle, nav: 'tareas', detalle: true, base: 'tareas' },
   listas: { m: listas, nav: 'listas' },
+  // Fase 3: una lista abierta, notas y recordatorios. En el celular se llega desde Listas (selector
+  // «Compras · Notas · Recordatorios»); en PC además tienen su lugar en la barra lateral.
+  lista: { m: listas, nav: 'listas', param: true },
+  notas: { m: notas, nav: 'listas', navPC: 'notas' },
+  nota: { m: notas, nav: 'listas', navPC: 'notas', param: true },
+  recordatorios: { m: recordatorios, nav: 'listas', navPC: 'recordatorios' },
   grupos: { m: grupos, nav: 'grupos' },
   grupo: { m: grupos, nav: 'grupos', param: true },
   ajustes: { m: ajustes, nav: '' },
@@ -100,6 +108,8 @@ function pintarMarco() {
       <a href="#tareas" data-nav="tareas"><span class="pildora">${ico('hoy')}</span>Tareas<span class="globo" hidden></span></a>
       <span class="hueco-fab" aria-hidden="true"></span>
       <a href="#listas" data-nav="listas"><span class="pildora">${ico('listas')}</span>Listas</a>
+      <a href="#notas" data-nav="notas" class="solo-pc"><span class="pildora">${ico('nota')}</span>Notas</a>
+      <a href="#recordatorios" data-nav="recordatorios" class="solo-pc"><span class="pildora">${ico('campana')}</span>Recordatorios</a>
       <a href="#grupos" data-nav="grupos"><span class="pildora">${ico('grupos')}</span>Grupos</a>
       <a href="#calendario" data-nav="calendario" class="solo-pc"><span class="pildora">${ico('cal')}</span>Calendario</a>
       <div class="espacios"><h3>Mis espacios</h3><div class="lista-espacios"></div></div>

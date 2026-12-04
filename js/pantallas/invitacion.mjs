@@ -5,7 +5,7 @@
 // Todo texto que viene de la base entra como nodo de texto.
 import { ico, cargando } from '../componentes.mjs';
 import { NOMBRE_APP } from '../config.mjs';
-import { el, fijo, nombreTipo, etiquetaRol, mensajeGrupo } from './grupos.mjs';
+import { el, fijo, nombreTipo, etiquetaRol, etiquetaRolNodo, logoGrupo, mensajeGrupo } from './grupos.mjs';
 
 export const CLAVE_TOKEN = 'paso-a-paso-invitacion';
 /** La clave que app.mjs ya revisa al entrar (entrarALaApp → #unirse/<token>). */
@@ -68,28 +68,37 @@ export async function aceptar(datos, token) {
 }
 
 // ───────────────────────────── Pantallas ─────────────────────────────
-const tarjetaInvitacion = (inv) => el('div', { class: 'vacio' }, fijo(ico('grupos')),
-  el('p', { class: 'vacio-t', style: 'overflow-wrap:anywhere' }, textoInvitacion(inv)),
-  el('p', { class: 'vacio-x' }, `Es un grupo de tipo ${nombreTipo(inv.tipo).toLowerCase()} en ${NOMBRE_APP}.`));
+// Misma identidad que el resto: tarjeta con el logo del grupo, título, rol con icono y palabra, botones compactos a la derecha.
+// Estilos en css/p-grupos.css (.pg-invitacion).
+const tarjetaInvitacion = (inv) => el('div', { class: 'pg-invitacion-cab' },
+  logoGrupo(inv.espacioNombre, inv.tipo, 'grande'),
+  el('p', { class: 'eyebrow' }, 'Invitación'),
+  el('h1', { class: 'pg-invitacion-titulo' }, `Te invitaron a «${inv.espacioNombre}»`),
+  el('p', { class: 'pg-linea centro' }, el('span', {}, `${nombreTipo(inv.tipo)} · entras como`), etiquetaRolNodo(inv.rol)),
+  el('p', { class: 'pg-texto' }, `Ahí se reparten las tareas en ${NOMBRE_APP}: cada quien ve lo suyo y el grupo ve cómo avanza.`));
 
-const noSirve = (pie) => el('div', { class: 'vacio' }, fijo(ico('aviso')), el('p', { class: 'vacio-t' }, 'Esta invitación ya no sirve'),
-  el('p', { class: 'vacio-x' }, 'Venció, la anularon o ya se usó. Pide un enlace nuevo a quien te invitó.'), pie);
+const tarjeta = (...hijos) => el('section', { class: 'pg-invitacion', 'aria-label': 'Invitación a un grupo' }, ...hijos);
+const acciones = (...b) => el('div', { class: 'pg-acciones' }, ...b);
+const noSirve = (...botones) => tarjeta(el('div', { class: 'vacio chico' }, fijo(ico('aviso')), el('p', { class: 'vacio-t' }, 'Esta invitación ya no sirve'),
+  el('p', { class: 'vacio-x' }, 'Venció, la anularon o ya se usó. Pide un enlace nuevo a quien te invitó.')), acciones(...botones));
+const fallo = (mensaje, ...botones) => tarjeta(el('div', { class: 'vacio chico' }, fijo(ico('aviso')), el('p', { class: 'vacio-t' }, 'No se pudo abrir la invitación'),
+  el('p', { class: 'vacio-x' }, mensaje)), acciones(...botones));
 
 /** Con sesión: pinta la invitación en el contenedor y deja unirse. */
 export async function pintar(cont, app, param) {
   const token = limpiarToken(param) ?? tokenDeRuta(globalThis.location?.hash) ?? tokenGuardado();
-  cont.replaceChildren(fijo(cargando('Revisando la invitación…')));
+  const raiz = el('div', { class: 'pg pg-centrada' }, fijo(cargando('Revisando la invitación…')));
+  cont.replaceChildren(raiz);
   const r = await revisar(app.datos, token);
   const irInicio = () => el('a', { class: 'btn sec', href: '#centro', onclick: () => borrarToken() }, 'Ir al inicio');
-  if (r.estado === 'no_sirve') { borrarToken(); cont.replaceChildren(noSirve(el('div', { class: 'vacio-b' }, irInicio()))); return; }
+  if (r.estado === 'no_sirve') { borrarToken(); raiz.replaceChildren(noSirve(irInicio())); return; }
   if (r.estado === 'error') {
-    const reintentar = el('button', { class: 'btn prim', onclick: () => pintar(cont, app, token) }, 'Reintentar');
-    cont.replaceChildren(el('div', { class: 'vacio' }, fijo(ico('aviso')), el('p', { class: 'vacio-t' }, 'No se pudo abrir la invitación'),
-      el('p', { class: 'vacio-x' }, r.mensaje), el('div', { class: 'vacio-b' }, irInicio(), reintentar)));
+    const reintentar = el('button', { class: 'btn prim', type: 'button', onclick: () => pintar(cont, app, token) }, fijo(ico('refrescar')), 'Reintentar');
+    raiz.replaceChildren(fallo(r.mensaje, irInicio(), reintentar));
     return;
   }
   const error = el('p', { class: 'error', role: 'alert', hidden: true });
-  const unirme = el('button', { class: 'btn prim' }, fijo(ico('check')), 'Unirme');
+  const unirme = el('button', { class: 'btn prim', type: 'button' }, fijo(ico('check')), 'Unirme al grupo');
   unirme.onclick = async () => {
     unirme.disabled = true; error.hidden = true;
     try {
@@ -99,9 +108,9 @@ export async function pintar(cont, app, param) {
       app.ir(`grupo/${id}`);
     } catch (e) { error.textContent = mensajeGrupo(e); error.hidden = false; unirme.disabled = false; }
   };
-  const tarjeta = tarjetaInvitacion(r.inv);
-  tarjeta.append(error, el('div', { class: 'vacio-b' }, el('a', { class: 'btn sec', href: '#centro', onclick: () => borrarToken() }, 'Ahora no'), unirme));
-  cont.replaceChildren(tarjeta);
+  raiz.replaceChildren(tarjeta(tarjetaInvitacion(r.inv), error,
+    acciones(el('a', { class: 'btn sec', href: '#centro', onclick: () => borrarToken() }, 'Ahora no'), unirme)));
+  unirme.focus();
 }
 
 /** Dirección #unirse/<token> o #invitacion/<token> con sesión abierta: se pinta en la pantalla principal. */
@@ -112,13 +121,13 @@ export async function unirse(app, token) {
   return pintar(cont, app, token);
 }
 
-/** SIN sesión: muestra la invitación y manda a crear cuenta (o entrar); al terminar, app.mjs la retoma. */
+/** SIN sesión: muestra la invitación (con el marco de la entrada) y manda a crear cuenta o entrar; al terminar, app.mjs la retoma. */
 export async function pintarSinCuenta(raiz, app, param) {
   const token = limpiarToken(param) ?? tokenDeRuta(globalThis.location?.hash);
   document.body.classList.add('sin-nav', 'sin-fab');
-  const caja = el('div', { class: 'entrada-caja' }, el('div', { class: 'marca-entrada', html: `<span class="logo">${ico('hoy')}</span>` }, el('b', {}, NOMBRE_APP)), fijo(cargando('Revisando la invitación…')));
-  raiz.replaceChildren(el('div', { class: 'entrada' }, caja));
-  const marca = caja.firstChild;
+  const marca = el('div', { class: 'marca-entrada', html: `<span class="logo">${ico('hoy')}</span>` }, el('b', {}, NOMBRE_APP));
+  const caja = el('div', { class: 'entrada-caja' }, marca, fijo(cargando('Revisando la invitación…')));
+  raiz.replaceChildren(el('div', { class: 'entrada pg-entrada' }, caja));
   const r = await revisar(app.datos, token);
   const irEntrada = async (modo) => {
     if (token) guardarToken(token);
@@ -127,19 +136,15 @@ export async function pintarSinCuenta(raiz, app, param) {
   };
   if (r.estado !== 'valida') {
     borrarToken();
-    const seguir = el('button', { class: 'btn prim', onclick: () => irEntrada('entrar') }, 'Ir a la entrada');
-    caja.replaceChildren(marca, r.estado === 'error'
-      ? el('div', { class: 'vacio' }, fijo(ico('aviso')), el('p', { class: 'vacio-t' }, 'No se pudo abrir la invitación'), el('p', { class: 'vacio-x' }, r.mensaje), el('div', { class: 'vacio-b' }, seguir))
-      : noSirve(el('div', { class: 'vacio-b' }, seguir)));
+    const seguir = el('button', { class: 'btn prim', type: 'button', onclick: () => irEntrada('entrar') }, 'Ir a la entrada');
+    caja.replaceChildren(marca, r.estado === 'error' ? fallo(r.mensaje, seguir) : noSirve(seguir));
     return;
   }
   guardarToken(token);
-  const t = tarjetaInvitacion(r.inv);
-  t.append(el('p', { class: 'vacio-x' }, 'Para unirte necesitas una cuenta. Es gratis y sin contraseña: entras con el código de Google Authenticator.'),
-    el('div', { class: 'vacio-b' },
-      el('button', { class: 'btn sec', onclick: () => irEntrada('entrar') }, 'Ya tengo cuenta'),
-      el('button', { class: 'btn prim', onclick: () => irEntrada('crear') }, 'Crear cuenta y unirme')));
-  caja.replaceChildren(marca, t);
+  caja.replaceChildren(marca, tarjeta(tarjetaInvitacion(r.inv),
+    el('p', { class: 'aviso info pg-sin-cuenta' }, fijo(ico('candado')), el('span', {}, 'Para unirte necesitas una cuenta. Es gratis y sin contraseña: entras con el código de Google Authenticator.')),
+    acciones(el('button', { class: 'btn sec', type: 'button', onclick: () => irEntrada('entrar') }, 'Ya tengo cuenta'),
+      el('button', { class: 'btn prim', type: 'button', onclick: () => irEntrada('crear') }, 'Crear cuenta y unirme'))));
 }
 
 /** Tras entrar a la app: si quedó una invitación pendiente, la abre. Devuelve true si la abrió. */

@@ -1,92 +1,234 @@
-// Tareas — «Mis responsabilidades»: lo mío de todos los espacios. Filtro Todo · Compartidas · Supervisas, con «Ver más».
-import { ico, filaBandeja, seccion, vacio, cargando } from '../componentes.mjs';
-import { esc, fechaLarga } from '../util.mjs';
+// Tareas — «Mis responsabilidades»: lo mío de todos los espacios, en grupos plegables con su conteo:
+// Vencidas · Hoy · Por aprobar · Próximas (columna principal) y En progreso · Bloqueadas · Completadas (columna de estado).
+// Filtros compactos: Todo · Compartidas · Supervisas + espacio, mi papel, prioridad y fecha. «Ver más» por grupo.
+// Los filtros usan los que ya entiende el servidor (mis_responsabilidades: espacio, papel, prioridad, estado, hasta).
+import { ico, filaBandeja, vacio, cargando } from '../componentes.mjs';
+import { esc, fechaLocalISO, sumarDias, PRIORIDAD_TEXTO, PAPELES } from '../util.mjs';
 import { abrir as abrirCrear } from './crear.mjs';
 
 const PAGINA = 20;
+const EN_TIEMPO = ['pendiente', 'en_espera']; // lo que se ordena por fecha; en progreso y bloqueadas van aparte
+
+/** Grupos de la pantalla. `fuentes` = grupos del servidor que se leen en orden (con su filtro de estado). */
+export const SECCIONES = {
+  vencidas: { titulo: 'Vencidas', roja: true, col: 1, primera: PAGINA, fuentes: [{ g: 'vencidas' }] },
+  hoy: { titulo: 'Hoy', col: 1, primera: PAGINA, fuentes: [{ g: 'hoy', estado: EN_TIEMPO }] },
+  aprobaciones: { titulo: 'Por aprobar', col: 1, primera: 10, fuentes: [{ g: 'aprobaciones' }] },
+  proximas: { titulo: 'Próximas', col: 1, primera: 8, calendario: true, fuentes: [{ g: 'proximas', estado: EN_TIEMPO }] },
+  en_progreso: { titulo: 'En progreso', col: 2, primera: 10, fuentes: [{ g: 'hoy', estado: ['en_progreso'] }, { g: 'proximas', estado: ['en_progreso'] }] },
+  bloqueadas: { titulo: 'Bloqueadas', col: 2, primera: 10, fuentes: [{ g: 'hoy', estado: ['bloqueada'] }, { g: 'proximas', estado: ['bloqueada'] }] },
+  completadas: { titulo: 'Completadas', col: 2, primera: 5, fuentes: [{ g: 'completadas' }] },
+  compartidas: { titulo: 'Compartidas', col: 1, primera: PAGINA, fuentes: [{ g: 'compartidas' }] },
+  supervisas: { titulo: 'Las que supervisas', col: 1, primera: PAGINA, fuentes: [{ g: 'supervisas' }] },
+};
+// Desde los indicadores de «Ahora»: el grupo completo (todos los estados), para que el número coincida.
+const SECCIONES_FOCO = {
+  vencidas: { ...SECCIONES.vencidas, col: 1 },
+  hoy: { ...SECCIONES.hoy, titulo: 'Para hoy', fuentes: [{ g: 'hoy' }] },
+  proximas: { ...SECCIONES.proximas, primera: PAGINA, fuentes: [{ g: 'proximas' }] },
+  en_progreso: { ...SECCIONES.en_progreso, col: 1, primera: PAGINA, fuentes: ['vencidas', 'hoy', 'proximas'].map((g) => ({ g, estado: ['en_progreso'] })) },
+};
+const FOCOS = { vencidas: 'Vencidas', hoy: 'Para hoy', proximas: 'Próximas', en_progreso: 'En progreso' };
+const FECHAS = { '': 'Cualquier fecha', semana: 'Hasta el domingo', mes: 'Este mes' };
+
 let filtro = 'todo';
 let espacioFiltro = '';
-// Foco que llega desde los indicadores de «Ahora» (vencidas, hoy, próximas, en progreso). Se quita con «Ver todo».
-const FOCOS = { vencidas: 'Vencidas', hoy: 'Para hoy', proximas: 'Próximas', en_progreso: 'En progreso' };
+let papelFiltro = '';
+let prioridadFiltro = '';
+let fechaFiltro = '';
 let foco = null;
+const plegadas = new Set(['completadas']);
+
 /** Abre Tareas mostrando solo un grupo (o todo con `null`/'todo'). */
 export function enfocar(f) { foco = FOCOS[f] ? f : null; if (foco) filtro = 'todo'; }
+
+/** Qué grupos se muestran, en orden. */
+export function planSecciones(f = filtro, fc = foco) {
+  if (fc && SECCIONES_FOCO[fc]) return [[fc, SECCIONES_FOCO[fc]]];
+  if (f === 'compartidas' || f === 'supervisas') return [[f, SECCIONES[f]]];
+  return ['vencidas', 'hoy', 'aprobaciones', 'proximas', 'en_progreso', 'bloqueadas', 'completadas'].map((k) => [k, SECCIONES[k]]);
+}
+
+/** Filtros para el servidor (los mismos nombres que mis_responsabilidades). */
+export function filtrosServidor({ espacio = '', papel = '', prioridad = '', fecha = '' } = {}, hoy = new Date()) {
+  const f = {};
+  if (espacio) f.espacio = espacio;
+  if (papel) f.papel = papel;
+  if (prioridad) f.prioridad = [prioridad];
+  if (fecha === 'semana') f.hasta = fechaLocalISO(sumarDias(hoy, 6 - ((hoy.getDay() + 6) % 7)));
+  if (fecha === 'mes') f.hasta = fechaLocalISO(new Date(hoy.getFullYear(), hoy.getMonth() + 1, 0));
+  return f;
+}
+
+/** Revisión en el teléfono de lo que el servidor ya filtró (si una copia vieja no lo hizo, no se cuela nada). */
+export function cumple(t, f) {
+  if (f.estado && t.estado && !f.estado.includes(t.estado)) return false;
+  if (f.prioridad && t.prioridad && !f.prioridad.includes(t.prioridad)) return false;
+  if (f.papel && Array.isArray(t.misPapeles) && !t.misPapeles.includes(f.papel)) return false;
+  if (f.hasta && t.fechaLimite && t.fechaLimite > f.hasta) return false;
+  return true;
+}
+
+const cuantos = (n) => (n >= 200 ? '200+' : String(n));
 
 export async function pintar(cont, app) {
   const hoy = new Date();
   const esps = app.espacios;
-  cont.innerHTML = `<header class="cabeza"><div class="titulos"><p class="fecha">${esc(fechaLarga(hoy))}</p><h1>Mis responsabilidades</h1></div>
-      <a class="btn-icono solo-movil" href="#calendario" aria-label="Ver calendario">${ico('cal')}</a>${app.botonPerfil()}</header>
-    ${esps.length > 1 ? `<div class="chips"><label class="chip selector"><select data-espacio aria-label="Espacio">
-        <option value="">Todos mis espacios</option>${esps.map((e) => `<option value="${esc(e.id)}" ${e.id === espacioFiltro ? 'selected' : ''}>${esc(e.esPersonal ? 'Personal' : e.nombre)}</option>`).join('')}
-      </select>${ico('abajo')}</label></div>` : ''}
-    <div class="segmento filtro" role="tablist" aria-label="Filtrar">
+  const base = filtrosServidor({ espacio: espacioFiltro, papel: papelFiltro, prioridad: prioridadFiltro, fecha: fechaFiltro }, hoy);
+  const hayFiltros = Boolean(espacioFiltro || papelFiltro || prioridadFiltro || fechaFiltro);
+  const selector = (clave, etiqueta, opciones, valor) => `<label class="chip selector chico${valor ? ' tr-activo' : ''}">
+      <select data-f="${clave}" aria-label="${esc(etiqueta)}">${opciones.map(([k, v]) => `<option value="${esc(k)}" ${k === valor ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>${ico('abajo')}</label>`;
+
+  cont.innerHTML = `<div class="tr">
+    <header class="cabeza tr-cabeza"><h1><span class="tr-largo">Mis responsabilidades</span><span class="tr-corto" aria-hidden="true">Mis tareas</span></h1>
+      <a class="btn-icono solo-movil" href="#calendario" aria-label="Ver calendario" title="Calendario">${ico('cal')}</a>${app.botonPerfil()}</header>
+    <div class="segmento filtro" role="tablist" aria-label="Qué tareas ver">
       ${[['todo', 'Todo'], ['compartidas', 'Compartidas'], ['supervisas', 'Supervisas']].map(([k, v]) => `<button role="tab" aria-selected="${filtro === k}" class="${filtro === k ? 'sel' : ''}" data-filtro="${k}">${v}</button>`).join('')}
     </div>
-    <div class="resumen"></div>
+    <div class="tr-filtros" role="group" aria-label="Filtros">
+      ${esps.length > 1 ? selector('espacio', 'Espacio', [['', 'Todos los espacios'], ...esps.map((e) => [e.id, e.esPersonal ? 'Personal' : e.nombre])], espacioFiltro) : ''}
+      ${selector('papel', 'Mi papel', [['', 'Cualquier papel'], ...['principal', 'secundario', 'colaborador'].map((k) => [k, `Soy ${PAPELES[k].toLowerCase()}`])], papelFiltro)}
+      ${selector('prioridad', 'Prioridad', [['', 'Toda prioridad'], ...Object.entries(PRIORIDAD_TEXTO).map(([k, [v]]) => [k, v])], prioridadFiltro)}
+      ${selector('fecha', 'Fecha', Object.entries(FECHAS), fechaFiltro)}
+      ${hayFiltros ? `<button class="btn fantasma tr-quitar" data-quitar-filtros>${ico('cerrar')}Quitar filtros</button>` : ''}
+    </div>
     ${foco ? `<div class="foco-activo"><span>Mostrando: <b>${FOCOS[foco]}</b></span><button class="btn fantasma" data-quitar-foco>${ico('cerrar')}Ver todo</button></div>` : ''}
-    <div class="lista-bandeja">${cargando()}</div>`;
+    <div class="lista-bandeja tr-lista" aria-live="polite">${cargando()}</div></div>`;
 
-  cont.querySelectorAll('[data-filtro]').forEach((b) => { b.onclick = () => { filtro = b.dataset.filtro; foco = null; pintar(cont, app); }; });
-  cont.querySelector('[data-quitar-foco]')?.addEventListener('click', () => { foco = null; pintar(cont, app); });
-  const sel = cont.querySelector('[data-espacio]');
-  if (sel) sel.onchange = () => { espacioFiltro = sel.value; pintar(cont, app); };
+  const repintar = () => pintar(cont, app);
+  cont.querySelectorAll('[data-filtro]').forEach((b) => { b.onclick = () => { filtro = b.dataset.filtro; foco = null; repintar(); }; });
+  cont.querySelector('[data-quitar-foco]')?.addEventListener('click', () => { foco = null; repintar(); });
+  cont.querySelector('[data-quitar-filtros]')?.addEventListener('click', () => { espacioFiltro = papelFiltro = prioridadFiltro = fechaFiltro = ''; repintar(); });
+  cont.querySelectorAll('[data-f]').forEach((s) => {
+    s.onchange = () => {
+      const v = s.value;
+      if (s.dataset.f === 'espacio') espacioFiltro = v; else if (s.dataset.f === 'papel') papelFiltro = v;
+      else if (s.dataset.f === 'prioridad') prioridadFiltro = v; else fechaFiltro = v;
+      repintar();
+    };
+  });
 
-  const filtros = espacioFiltro ? { espacio: espacioFiltro } : {};
   const espMap = app.espaciosPorId();
   const lista = cont.querySelector('.lista-bandeja');
+  let generales = {};
+  try { generales = await app.datos.conteos(hoy, base); } catch { /* sin copia: los números salen de lo cargado */ }
 
-  const c = await app.datos.conteos(hoy, filtros);
-  const partes = [];
-  if (c.vencidas) partes.push(`<span class="rojo"><b>${c.vencidas}</b> vencida${c.vencidas === 1 ? '' : 's'}</span>`);
-  if (c.hoy) partes.push(`<span><b>${c.hoy}</b> para hoy</span>`);
-  if (c.aprobaciones) partes.push(`<span><b>${c.aprobaciones}</b> por aprobar</span>`);
-  if (c.proximas) partes.push(`<span><b>${c.proximas >= 200 ? '200+' : c.proximas}</b> próxima${c.proximas === 1 ? '' : 's'}</span>`);
-  cont.querySelector('.resumen').innerHTML = partes.join('');
+  // Estado de cada grupo: sus fuentes con su cursor y las filas que ya se ven.
+  const secciones = planSecciones().map(([clave, s]) => ({
+    clave, ...s, filas: [], cargada: false,
+    fuentes: s.fuentes.map((x) => ({ ...x, filtros: x.estado ? { ...base, estado: x.estado } : base, cursor: null, fin: false })),
+  }));
+  const cargar = async (sec, limite) => {
+    let falta = limite;
+    const nuevas = [];
+    for (const fu of sec.fuentes) {
+      if (fu.fin || falta <= 0) continue;
+      const r = await app.datos.bandeja(fu.g, { filtros: fu.filtros, limite: falta, cursor: fu.cursor, ahora: hoy });
+      const filas = r.filas.filter((t) => cumple(t, fu.filtros));
+      nuevas.push(...filas);
+      falta -= r.filas.length;
+      fu.cursor = r.cursor;
+      fu.fin = !r.cursor;
+      if (!fu.fin) break;
+    }
+    sec.filas.push(...nuevas);
+    sec.cargada = true;
+    return nuevas;
+  };
+  const hayMas = (sec) => sec.fuentes.some((fu) => !fu.fin);
+  // Número del grupo: lo cargado si ya está todo; si hay más páginas, el que cuenta el servidor.
+  const conteosPorEstado = new Map();
+  const numero = async (sec) => {
+    if (sec.cargada && !hayMas(sec)) return String(sec.filas.length);
+    let n = 0;
+    for (const fu of sec.fuentes) {
+      let c = generales;
+      if (fu.estado) {
+        const k = fu.estado.join(',');
+        if (!conteosPorEstado.has(k)) conteosPorEstado.set(k, app.datos.conteos(hoy, fu.filtros).catch(() => null));
+        c = await conteosPorEstado.get(k);
+      }
+      if (c?.[fu.g] == null) return sec.cargada ? `${sec.filas.length}+` : '';
+      n += c[fu.g];
+    }
+    return cuantos(n);
+  };
 
-  const todos = [['vencidas', 'Vencidas', true], ['hoy', 'Hoy'], ['aprobaciones', 'Por aprobar'], ['proximas', 'Próximas'], ['completadas', 'Completadas']];
-  const grupos = foco === 'en_progreso' ? todos.filter(([g]) => g !== 'completadas' && g !== 'aprobaciones')
-    : foco ? todos.filter(([g]) => g === foco)
-    : filtro === 'todo'
-    ? [['vencidas', 'Vencidas', true], ['hoy', 'Hoy'], ['aprobaciones', 'Por aprobar'], ['proximas', 'Próximas'], ['completadas', 'Completadas']]
-    : [[filtro, filtro === 'compartidas' ? 'Compartidas' : 'Las que supervisas']];
-  const bloques = [];
-  for (const [g, titulo, roja] of grupos) {
-    const lim = g === 'completadas' ? 5 : PAGINA;
-    const r = await app.datos.bandeja(g, { filtros, limite: lim, ahora: hoy });
-    if (foco === 'en_progreso') r.filas = r.filas.filter((t) => t.estado === 'en_progreso');
-    if (!r.filas.length) continue;
-    bloques.push({ g, titulo, roja, r, lim });
+  for (const sec of secciones) {
+    const plegada = plegadas.has(sec.clave) && !foco;
+    const sinEstado = sec.fuentes.every((fu) => !fu.estado);
+    // Un grupo plegado no se lee hasta abrirlo (si el servidor ya dio su número).
+    if (plegada && sinEstado && sec.fuentes.every((fu) => generales[fu.g] != null)) continue;
+    await cargar(sec, sec.primera);
   }
-  if (!bloques.length) {
+  for (const sec of secciones) {
+    sec.n = await numero(sec);
+    sec.visible = sec.cargada ? sec.filas.length > 0 : sec.n !== '0' && sec.n !== '';
+  }
+
+  if (!secciones.some((s) => s.visible)) {
+    if (foco) {
+      lista.innerHTML = vacio('check', `Nada en «${FOCOS[foco]}»`, 'No tienes tareas en este grupo ahora mismo.', '<button class="btn sec" data-ver-todo>Ver todo</button>');
+      lista.querySelector('[data-ver-todo]').onclick = () => { foco = null; repintar(); };
+      return;
+    }
+    if (hayFiltros) {
+      lista.innerHTML = vacio('hoy', 'Nada con estos filtros', 'Prueba con otros o quítalos para ver todas tus tareas.', '<button class="btn sec" data-quitar-filtros>Quitar filtros</button>');
+      lista.querySelector('[data-quitar-filtros]').onclick = () => { espacioFiltro = papelFiltro = prioridadFiltro = fechaFiltro = ''; repintar(); };
+      return;
+    }
     const textos = {
       todo: ['Aquí verás todo lo que te toca', 'Tus tareas de todos tus espacios, ordenadas: vencidas, de hoy y próximas.'],
       compartidas: ['No tienes tareas compartidas', 'Son las que haces junto con otras personas de un grupo.'],
       supervisas: ['No supervisas ninguna tarea', 'Cuando te nombren supervisor de una tarea, la seguirás desde aquí.'],
     }[filtro];
-    if (foco) { lista.innerHTML = vacio('check', `Nada en «${FOCOS[foco]}»`, 'No tienes tareas en este grupo ahora mismo.', '<button class="btn sec" data-ver-todo>Ver todo</button>'); lista.querySelector('[data-ver-todo]').onclick = () => { foco = null; pintar(cont, app); }; return; }
     lista.innerHTML = vacio('hoy', textos[0], textos[1], filtro === 'todo' ? `<button class="btn prim" data-crear>${ico('mas')}Crear tarea</button>` : '');
     lista.querySelector('[data-crear]')?.addEventListener('click', () => abrirCrear(app, 'tarea'));
     return;
   }
-  lista.innerHTML = bloques.map((b) => seccion(b.titulo, null, filasDe(b.g, b.r.filas, espMap, hoy), {
-    roja: b.roja, compacta: false,
-    extra: b.g === 'proximas' ? '<a class="enlace" href="#calendario">Ver calendario</a>' : '',
-    pie: b.r.cursor && foco !== 'en_progreso' ? `<div class="mas-paginas"><button class="btn sec" data-mas="${b.g}">Ver más</button></div>` : '',
-  })).join('');
 
-  // Paginado: «Ver más» trae la siguiente página del mismo grupo.
-  const cursores = new Map(bloques.map((b) => [b.g, b.r.cursor]));
+  const bloque = (sec) => {
+    const plegada = plegadas.has(sec.clave) && !foco;
+    const idCuerpo = `tr-sec-${sec.clave}`;
+    return `<section class="seccion tr-sec${plegada ? ' plegada' : ''}" data-sec="${sec.clave}">
+      <div class="seccion-cab"><h2><button class="tr-plegar" type="button" data-plegar="${sec.clave}" aria-expanded="${!plegada}" aria-controls="${idCuerpo}">
+        <span class="tr-chev" aria-hidden="true">${ico('abajo')}</span><span>${esc(sec.titulo)}</span>${sec.n ? `<span class="cuenta${sec.roja ? ' roja' : ''}">${esc(sec.n)}</span>` : ''}</button></h2>
+        ${sec.calendario ? '<a class="enlace solo-movil" href="#calendario">Calendario</a>' : ''}</div>
+      <div class="tr-cuerpo" id="${idCuerpo}" ${plegada ? 'hidden' : ''}>${sec.cargada ? cuerpoSeccion(sec) : ''}</div></section>`;
+  };
+  const cuerpoSeccion = (sec) => `<div class="grupo-filas">${filasDe(sec.clave, sec.filas, espMap, hoy)}</div>
+    ${hayMas(sec) ? `<div class="mas-paginas"><button class="btn sec" data-mas="${sec.clave}">${ico('abajo')}Ver más</button></div>` : ''}`;
+  const visibles = secciones.filter((s) => s.visible);
+  const col1 = visibles.filter((s) => s.col === 1), col2 = visibles.filter((s) => s.col === 2);
+  lista.innerHTML = `<div class="tr-columnas${col2.length && col1.length ? ' dos' : ''}">
+    ${col1.length ? `<div class="tr-col">${col1.map(bloque).join('')}</div>` : ''}${col2.length ? `<div class="tr-col tr-col-estado">${col2.map(bloque).join('')}</div>` : ''}</div>`;
+
+  const porClave = new Map(secciones.map((s) => [s.clave, s]));
   lista.addEventListener('click', async (ev) => {
+    const pl = ev.target.closest('[data-plegar]');
+    if (pl) {
+      const sec = porClave.get(pl.dataset.plegar);
+      const el = pl.closest('.tr-sec');
+      const cuerpo = el.querySelector('.tr-cuerpo');
+      const abrir = pl.getAttribute('aria-expanded') !== 'true';
+      if (abrir) plegadas.delete(sec.clave); else plegadas.add(sec.clave);
+      pl.setAttribute('aria-expanded', String(abrir));
+      el.classList.toggle('plegada', !abrir);
+      cuerpo.hidden = !abrir;
+      if (abrir && !sec.cargada) {
+        cuerpo.innerHTML = cargando();
+        try { await cargar(sec, sec.primera); cuerpo.innerHTML = cuerpoSeccion(sec); } catch (e) { cuerpo.innerHTML = ''; app.aviso(e, 'error'); }
+      }
+      return;
+    }
     const mas = ev.target.closest('[data-mas]');
     if (mas) {
       mas.disabled = true;
+      const sec = porClave.get(mas.dataset.mas);
       try {
-        const g = mas.dataset.mas;
-        const r = await app.datos.bandeja(g, { filtros, limite: PAGINA, cursor: cursores.get(g), ahora: hoy });
-        cursores.set(g, r.cursor);
-        mas.closest('.seccion').querySelector('.grupo-filas').insertAdjacentHTML('beforeend', filasDe(g, r.filas, espMap, hoy));
-        if (!r.cursor) mas.parentElement.remove(); else mas.disabled = false;
+        const nuevas = await cargar(sec, PAGINA);
+        mas.closest('.tr-cuerpo').querySelector('.grupo-filas').insertAdjacentHTML('beforeend', filasDe(sec.clave, nuevas, espMap, hoy));
+        if (!hayMas(sec)) mas.parentElement.remove(); else mas.disabled = false;
       } catch (e) { app.aviso(e, 'error'); mas.disabled = false; }
       return;
     }
@@ -97,22 +239,42 @@ export async function pintar(cont, app) {
         await app.datos.cambiarEstado(comp.dataset.id, 'completada', { version: Number(comp.dataset.version) || null });
         app.aviso('¡Terminada!');
         await app.cambio();
-        await pintar(cont, app);
+        await repintar();
       } catch (e) { app.aviso(e, 'error'); comp.disabled = false; }
       return;
     }
     const ap = ev.target.closest('[data-aprobar]');
-    if (ap) {
-      let motivo = null;
-      if (ap.dataset.decision === 'devuelta') { motivo = window.prompt('¿Qué le falta? (se lo decimos a quien la hizo)'); if (!motivo?.trim()) return; }
+    if (!ap) return;
+    const resolver = async (motivo) => {
       ap.disabled = true;
       try {
         await app.datos.resolverAprobacion(ap.dataset.aprobar, ap.dataset.decision, motivo);
         app.aviso(ap.dataset.decision === 'aprobada' ? 'Aprobada.' : 'Devuelta con tu comentario.');
         await app.cambio();
-        await pintar(cont, app);
+        await repintar();
       } catch (e) { app.aviso(e, 'error'); ap.disabled = false; }
-    }
+    };
+    if (ap.dataset.decision === 'devuelta') pedirMotivo(app, { titulo: 'Devolver la tarea', etiqueta: '¿Qué le falta?', nota: 'Se lo decimos a quien la hizo.', boton: 'Devolver', alEnviar: resolver });
+    else resolver(null);
+  });
+}
+
+/** Hoja con un campo de texto obligatorio (motivo). Solo para acciones importantes: devolver, cerrar antes del 100 %. */
+export function pedirMotivo(app, { titulo, etiqueta, nota = '', boton = 'Enviar', peligro = false, alEnviar }) {
+  app.hoja(`<div class="hoja-cab"><h2>${esc(titulo)}</h2></div><form class="form-hoja" novalidate>
+    <label class="campo"><span>${esc(etiqueta)}</span><textarea name="motivo" rows="3" maxlength="2000" required autofocus></textarea></label>
+    ${nota ? `<p class="nota">${esc(nota)}</p>` : ''}<p class="error" role="alert" hidden></p>
+    <div class="hoja-pie"><button class="btn sec" type="button" data-cerrar-hoja>Cancelar</button><button class="btn ${peligro ? 'peligro' : 'prim'}" type="submit">${esc(boton)}</button></div></form>`, (h) => {
+    const f = h.querySelector('form');
+    f.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const m = f.motivo.value.trim();
+      const err = f.querySelector('.error');
+      if (!m) { err.textContent = 'Escribe el motivo para poder seguir.'; err.hidden = false; f.motivo.focus(); return; }
+      f.querySelector('[type=submit]').disabled = true;
+      app.cerrarHoja();
+      await alEnviar(m);
+    };
   });
 }
 
@@ -120,8 +282,8 @@ function filasDe(grupo, filas, espMap, hoy) {
   if (grupo !== 'aprobaciones') return filas.map((t) => filaBandeja(t, { espacios: espMap, hoy })).join('');
   return filas.map((t) => {
     const esp = espMap.get(t.espacioId);
-    return `<div class="fila-aprobar" data-ir="tarea/${esc(t.tareaId)}"><div class="titulo" style="font-weight:600">${esc(t.titulo)}</div>
-      <div class="meta">${esp ? `<span class="punto">${esc(esp.esPersonal ? 'Personal' : esp.nombre)}</span>` : ''}<span>Pide tu visto bueno</span></div>
+    return `<div class="fila-aprobar" data-ir="tarea/${esc(t.tareaId)}"><div class="titulo tr-titulo-ap">${esc(t.titulo)}</div>
+      <div class="meta">${esp ? `<span class="punto">${esc(esp.esPersonal ? 'Personal' : esp.nombre)}</span>` : ''}<span class="estado e-aprob">${ico('sello')}Pide tu visto bueno</span></div>
       <div class="acciones"><button class="btn sec" data-aprobar="${esc(t.aprobacionId)}" data-decision="devuelta">Devolver</button>
         <button class="btn prim" data-aprobar="${esc(t.aprobacionId)}" data-decision="aprobada">${ico('check')}Aprobar</button></div></div>`;
   }).join('');

@@ -1,7 +1,12 @@
-// Detalle de tarea: responsables, medidor, pasos, subtareas, comentarios e historial.
-// «Dar por terminada» es un botón aparte: se activa al 100 % o para quien tenga permiso.
+// Detalle de tarea, en este orden: barra propia (Volver · ⋯) · título · estado, prioridad y fecha · descripción
+// · responsables · grupo/proyecto · tiempo estimado contra real · pasos con su avance (y subtareas) · dependencias
+// · comentarios · evidencias · historial plegado. Abajo (o bajo el título en pantallas anchas): «Comenzar» y «Dar por terminada».
+// La tarea madre NUNCA se cierra sola: «Dar por terminada» se activa al 100 % o, con permiso, con un motivo.
+// En PC se abre a pantalla completa (sin dividir): ver css/p-tareas.css.
 import { ico, avatar, chipEstado, chipPrioridad, medidor, vacio, cargando, colorCat } from '../componentes.mjs';
-import { esc, textoVence, PAPELES, ESTADO_TEXTO, PRIORIDAD_TEXTO, CATEGORIAS_COLOR } from '../util.mjs';
+import { esc, textoVence, minutosTexto, PAPELES, ESTADO_TEXTO, PRIORIDAD_TEXTO } from '../util.mjs';
+import { pedirMotivo } from './tareas.mjs';
+import { chipsFecha, chipsHora, chipsPrioridad, chipsCategoria, chipsDuracion, enlazarChips, ajustarAFecha } from './crear.mjs';
 
 const check = '<span><svg viewBox="0 0 24 24"><use href="#i-check"/></svg></span>';
 const cuando = (iso) => {
@@ -10,80 +15,145 @@ const cuando = (iso) => {
   const dias = Math.round((new Date(h.getFullYear(), h.getMonth(), h.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
   return dias === 0 ? `hoy ${d.toLocaleTimeString('es-DO', { hour: 'numeric', minute: '2-digit' })}` : dias === 1 ? 'ayer' : d.toLocaleDateString('es-DO', { day: 'numeric', month: 'short' });
 };
+const MODOS = { cualquiera: 'La termina cualquiera de los responsables.', todos: 'Todos deben hacer su parte.', cada_uno: 'Cada uno completa su parte.' };
+
+/** Cuentas de la tarea (avance, si se puede cerrar). Sin pantalla: se prueba sola. */
+export function resumenTarea({ tarea: t, pasos = [], subtareas = [], acciones = new Set() }) {
+  const cerrada = ['completada', 'cancelada'].includes(t.estado);
+  const usaSub = subtareas.length > 0 || t.partesTotal > 0;
+  const hechos = usaSub ? (t.partesHechas ?? 0) : pasos.filter((p) => p.hecho).length;
+  const total = usaSub ? (t.partesTotal ?? 0) : pasos.length;
+  const pct = total ? Math.round((hechos / total) * 100) : (cerrada ? 100 : 0);
+  const listo = !total || pct === 100;
+  const puedeForzar = acciones.has('forzar');
+  return { cerrada, usaSub, hechos, total, pct, listo, puedeForzar, puedeTerminar: acciones.has('cambiar_estado') && (listo || puedeForzar) };
+}
+
+/** Responsables por papel: principal, colaboradores (secundario y colaborador), supervisor y aprobador. */
+export function responsablesPorPapel(responsables = []) {
+  const de = (papeles) => responsables.filter((r) => r.papeles?.some((p) => papeles.includes(p)));
+  return [
+    ['Principal', de(['principal'])], ['Colaboradores', de(['secundario', 'colaborador'])],
+    ['Supervisor', de(['supervisor'])], ['Aprobador', de(['aprobador'])],
+  ].filter(([, gente]) => gente.length);
+}
+
+/** Lo que va en el menú «⋯» (acciones secundarias). */
+export function accionesSecundarias(acciones, { cerrada, enGrupo }) {
+  const m = [];
+  if (acciones.has('editar')) m.push(['editar', 'Editar la tarea', 'Título, fecha, prioridad, categoría y tiempo', 'tarea']);
+  if (enGrupo && acciones.has('asignar_persona')) m.push(['asignar', 'Agregar responsable', 'Principal, colaborador, supervisor o aprobador', 'gente']);
+  if (acciones.has('crear_subtarea') && !cerrada) m.push(['subtarea', 'Agregar subtarea', 'El avance sube con cada una', 'lista-pasos']);
+  return m;
+}
 
 export async function pintar(cont, app, id) {
   cont.innerHTML = cargando();
   const d = await app.datos.detalleTarea(id);
-  if (!d) { cont.innerHTML = vacio('aviso', 'No se encontró la tarea', 'Puede que la hayan borrado o que ya no tengas acceso.', '<a class="btn sec" href="#tareas">Volver</a>'); return; }
+  if (!d) { cont.innerHTML = vacio('aviso', 'No se encontró la tarea', 'Puede que la hayan borrado o que ya no tengas acceso.', '<a class="btn sec" href="#tareas">Volver a Tareas</a>'); return; }
   const { tarea: t, pasos, subtareas, responsables, comentarios, acciones } = d;
   const esp = app.espaciosPorId().get(t.espacioId);
   const v = textoVence(t.fechaLimite, t.hora);
-  const { chip } = colorCat(t);
-  const cerrada = ['completada', 'cancelada'].includes(t.estado);
-  const usaSub = subtareas.length > 0 || t.partesTotal > 0;
-  const hechos = usaSub ? t.partesHechas : pasos.filter((p) => p.hecho).length;
-  const total = usaSub ? t.partesTotal : pasos.length;
-  const pct = total ? Math.round((hechos / total) * 100) : (cerrada ? 100 : 0);
-  const compartida = responsables.filter((r) => r.papeles.some((p) => ['principal', 'secundario', 'colaborador'].includes(p))).length > 1;
-  const enGrupo = esp && !esp.esPersonal;
+  const { attr, chip } = colorCat(t);
+  const r = resumenTarea(d);
+  const { cerrada, usaSub, hechos, total, pct, listo, puedeForzar } = r;
+  const compartida = responsables.filter((x) => x.papeles.some((p) => ['principal', 'secundario', 'colaborador'].includes(p))).length > 1;
+  const enGrupo = Boolean(esp && !esp.esPersonal);
+  const menu = accionesSecundarias(acciones, { cerrada, enGrupo });
+  const nombreEsp = esp ? (esp.esPersonal ? 'Personal' : esp.nombre) : '';
+  const sec = (clave, titulo, cuerpo, extra = '') => `<section class="dt-sec" data-dt="${clave}" aria-labelledby="dt-${clave}">
+    <div class="seccion-cab"><h2 id="dt-${clave}">${titulo}</h2>${extra}</div>${cuerpo}</section>`;
 
-  const papelEtq = (p) => {
-    const est = { principal: '', secundario: 'style="background:var(--superficie-2);color:var(--texto-2)"', aprobador: 'style="background:var(--bloq-f);color:var(--bloq)"', supervisor: 'style="background:var(--prog-f);color:var(--prog)"', colaborador: 'style="background:var(--superficie-2);color:var(--texto-2)"' }[p] ?? '';
-    return `<span class="etq" ${est}>${esc(PAPELES[p] ?? p)}</span>`;
+  // Responsables
+  const porPapel = responsablesPorPapel(responsables);
+  const marcaPapel = (grupo, p) => {
+    if (grupo === 'Supervisor') return `<span class="estado e-prog dt-papel">${ico('supervision')}Supervisor</span>`;
+    if (grupo === 'Aprobador') return `<span class="estado e-aprob dt-papel">${ico('sello')}Aprobador</span>`;
+    if (grupo === 'Principal') return '<span class="etq dt-papel">Principal</span>';
+    return `<span class="etq-discreta dt-papel">${esc(PAPELES[p.papeles.find((x) => x === 'secundario' || x === 'colaborador')] ?? 'Colaborador')}</span>`;
   };
+  const htmlResp = enGrupo ? sec('responsables', 'Responsables', `${porPapel.length ? `<div class="grupo-filas">${porPapel.map(([grupo, gente]) => gente.map((p) => `<div class="persona">${avatar(p.usuarioId, p.nombre)}
+      <div class="quien"><div class="nombre">${esc(p.nombre)}</div>${p.parte ? `<div class="rol">Su parte: ${esc(p.parte)}</div>` : ''}</div>${marcaPapel(grupo, p)}</div>`).join('')).join('')}</div>`
+      : '<p class="nota-suave">Sin responsable todavía.</p>'}
+      ${MODOS[t.modoCompletar] ? `<p class="modo">${ico('gente')}${esc(MODOS[t.modoCompletar])}</p>` : ''}`) : '';
 
-  cont.innerHTML = `<div class="contenido-tarea">
-    <div class="barra-sup"><a class="btn-icono atras" href="#tareas" aria-label="Volver">${ico('atras')}</a><span class="medio">Tarea</span>
-      ${acciones.has('editar') ? `<button class="btn-icono" data-editar aria-label="Editar">${ico('mas-opc')}</button>` : '<span class="btn-icono" aria-hidden="true"></span>'}</div>
-    <div class="migas">${chip}<span class="punto${esp?.esPersonal ? ' p-personal' : ''}">${esc(esp ? (esp.esPersonal ? 'Personal' : esp.nombre) : '')}</span></div>
-    <h1 style="margin-top:6px">${esc(t.titulo)}</h1>
-    <div class="datos">${chipEstado(t.estado)}${chipPrioridad(t.prioridad, 'Prioridad ')}
-      ${v.texto ? `<span class="dato-fecha${v.vencida ? ' rojo' : ''}">${ico('reloj')}${esc(v.texto)}</span>` : ''}
-      ${compartida ? `<span class="etq-discreta">${ico('grupos')}Compartida</span>` : ''}</div>
-    ${t.estado === 'bloqueada' && t.motivoEstado ? `<p class="nota-aviso">${ico('aviso')}<span>${esc(t.motivoEstado)}</span></p>` : ''}
-    ${total ? medidor(hechos, total, usaSub ? 'partes' : 'pasos') : ''}
-    ${t.descripcion ? `<p class="descripcion">${esc(t.descripcion)}</p>` : ''}
+  // Tiempo estimado contra real
+  const est = t.duracionEstimadaMin ?? 0, real = t.tiempoRealMin ?? 0;
+  const pctTiempo = est ? Math.min(100, Math.round((real / est) * 100)) : 0;
+  const htmlTiempo = sec('tiempo', 'Tiempo', `<div class="dt-tiempo">
+      <div class="dt-cifra"><span>Estimado</span><b>${est ? esc(minutosTexto(est)) : 'Sin estimado'}</b></div>
+      <div class="dt-cifra"><span>Real</span><b class="${est && real > est ? 'rojo' : ''}">${real ? esc(minutosTexto(real)) : 'Aún nada'}</b></div>
+      ${est ? `<div class="barra-prog dt-barra-tiempo${real > est ? ' pasada' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pctTiempo}" aria-label="Tiempo usado: ${pctTiempo} % del estimado"><i style="width:${pctTiempo}%"></i></div>` : ''}
+    </div>${!est && acciones.has('editar') ? '<p class="nota">Ponle un tiempo estimado desde «⋯ › Editar la tarea».</p>' : ''}`);
 
-    ${enGrupo ? `<div class="seccion"><div class="seccion-cab"><h2>Responsables</h2>${acciones.has('asignar_persona') ? '<button class="enlace" data-asignar>+ Agregar</button>' : ''}</div>
-      ${responsables.length ? `<div class="grupo-filas">${responsables.map((r) => `<div class="persona">${avatar(r.usuarioId, r.nombre)}<div class="quien"><div class="nombre">${esc(r.nombre)}</div>
-        ${r.parte ? `<div class="rol">Su parte: ${esc(r.parte)}</div>` : ''}</div>${r.papeles.map(papelEtq).join('')}</div>`).join('')}</div>`
-        : '<p class="nota-suave">Sin responsable todavía.</p>'}
-      <p class="modo">${ico('gente')}Modo: ${{ cualquiera: 'la termina cualquiera de los responsables', todos: 'todos deben hacer su parte', cada_uno: 'cada uno completa su parte' }[t.modoCompletar] ?? ''}</p></div>` : ''}
+  // Pasos con su avance (y subtareas, que también mueven el avance)
+  const htmlPasos = sec('pasos', `Pasos${pasos.length ? ` <span class="cuenta">${pasos.filter((p) => p.hecho).length} de ${pasos.length}</span>` : ''}`,
+    `${total ? medidor(hechos, total, usaSub ? 'partes' : 'pasos') : ''}
+    ${pasos.length ? `<div class="grupo-filas dt-pasos">${pasos.map((p, n) => `<div class="fila${p.hecho ? ' marcado hecha' : ''}"><button class="marcar" data-paso="${esc(p.id)}" data-hecho="${p.hecho}" aria-label="${p.hecho ? 'Desmarcar' : 'Marcar como hecho'}: ${esc(p.texto)}" ${acciones.has('pasos') || acciones.has('trabajar') ? '' : 'disabled'}>${check}</button>
+      <div class="cuerpo"><span class="paso-n">Paso ${n + 1}</span><div class="titulo">${esc(p.texto)}</div></div></div>`).join('')}</div>`
+      : `<p class="nota-suave">${usaSub ? 'Avanza con sus subtareas y partes.' : 'Sin pasos. Al trabajar en ella («Comenzar») puedes agregarlos o aceptar los que sugiere el Estratega.'}</p>`}`);
+  const htmlSub = (subtareas.length || acciones.has('crear_subtarea')) ? sec('subtareas', `Subtareas${subtareas.length ? ` <span class="cuenta">${subtareas.filter((s) => s.estado === 'completada').length} de ${subtareas.length}</span>` : ''}`,
+    `${subtareas.length ? `<div class="grupo-filas">${subtareas.map((s) => {
+      const vs = textoVence(s.fechaLimite, s.hora);
+      const hecha = s.estado === 'completada';
+      return `<div class="fila${hecha ? ' marcado hecha' : ''}" data-ir="tarea/${esc(s.id)}" tabindex="0" role="link"><button class="marcar" data-sub="${esc(s.id)}" data-version="${s.version}" aria-label="${hecha ? 'Completada' : 'Dar por terminada'}: ${esc(s.titulo)}" ${hecha ? 'disabled' : ''}>${check}</button>
+        <div class="cuerpo"><div class="titulo">${esc(s.titulo)}</div><div class="meta">${s.estado !== 'pendiente' ? chipEstado(s.estado) : ''}${vs.texto ? `<span class="${vs.vencida ? 'rojo' : ''}">${esc(vs.texto)}</span>` : ''}</div></div></div>`;
+    }).join('')}</div>` : '<p class="nota-suave">Divide la tarea en partes: el avance subirá con cada una. La tarea madre no se cierra sola.</p>'}
+    <form class="agregar" data-form-sub hidden><input name="titulo" maxlength="200" placeholder="Nueva subtarea…" aria-label="Nueva subtarea"><button class="btn suave" type="submit">${ico('mas')}Agregar</button></form>`) : '';
 
-    ${pasos.length ? `<div class="seccion"><div class="seccion-cab"><h2>Pasos <span class="cuenta">${pasos.filter((p) => p.hecho).length} de ${pasos.length}</span></h2><a class="enlace" href="#ejecucion/${esc(t.id)}">Ir a En curso</a></div>
-      <div class="grupo-filas">${pasos.map((p, n) => `<div class="fila${p.hecho ? ' marcado hecha' : ''}"><button class="marcar" data-paso="${esc(p.id)}" data-hecho="${p.hecho}" aria-label="${p.hecho ? 'Desmarcar' : 'Marcar'}" ${acciones.has('pasos') || acciones.has('trabajar') ? '' : 'disabled'}>${check}</button>
-        <div class="cuerpo"><span class="paso-n">Paso ${n + 1}</span><div class="titulo">${esc(p.texto)}</div></div></div>`).join('')}</div></div>` : ''}
+  cont.innerHTML = `<article class="dt" ${attr}>
+    <header class="dt-barra">
+      <button class="btn fantasma dt-volver" type="button" data-volver>${ico('atras')}<span>Volver</span></button>
+      ${menu.length ? `<button class="btn-icono" type="button" data-menu aria-label="Más acciones" aria-haspopup="dialog" title="Más acciones">${ico('mas-opc')}</button>` : ''}
+    </header>
+    <div class="dt-cuerpo">
+      <div class="migas">${chip}${nombreEsp ? `<span class="punto${esp?.esPersonal ? ' p-personal' : ''}">${esc(nombreEsp)}</span>` : ''}</div>
+      <h1 class="dt-titulo">${esc(t.titulo)}</h1>
+      <div class="dt-chips">${t.estado === 'pendiente' && v.vencida ? chipEstado('vencida') : chipEstado(t.estado)}
+        ${chipPrioridad(t.prioridad, 'Prioridad ') || `<span class="etq-discreta">Prioridad ${esc(PRIORIDAD_TEXTO[t.prioridad]?.[0] ?? 'normal')}</span>`}
+        <span class="etq-discreta dt-fecha${v.vencida ? ' rojo' : ''}">${ico('cal')}${esc(v.texto || 'Sin fecha')}</span>
+        ${t.esObligatoria ? `<span class="etq-discreta">${ico('candado')}Fecha fija</span>` : ''}
+        ${compartida ? `<span class="etq-discreta">${ico('grupos')}Compartida</span>` : ''}
+        ${t.requiereAprobacion ? `<span class="etq-discreta">${ico('sello')}Pide aprobación</span>` : ''}</div>
+      ${t.estado === 'bloqueada' && t.motivoEstado ? `<p class="nota-aviso">${ico('aviso')}<span>${esc(t.motivoEstado)}</span></p>` : ''}
+      <div class="dt-acciones" role="group" aria-label="Acciones principales"></div>
 
-    <div class="seccion"><div class="seccion-cab"><h2>Subtareas${subtareas.length ? ` <span class="cuenta">${subtareas.filter((s) => s.estado === 'completada').length} de ${subtareas.length}</span>` : ''}</h2>
-      ${acciones.has('crear_subtarea') && !cerrada ? '<button class="enlace" data-nueva-sub>+ Agregar</button>' : ''}</div>
-      ${subtareas.length ? `<div class="grupo-filas">${subtareas.map((s) => {
-        const vs = textoVence(s.fechaLimite, s.hora);
-        const hecha = s.estado === 'completada';
-        return `<div class="fila${hecha ? ' marcado hecha' : ''}" data-ir="tarea/${esc(s.id)}"><button class="marcar" data-sub="${esc(s.id)}" data-version="${s.version}" aria-label="${hecha ? 'Completada' : 'Dar por terminada'}" ${hecha ? 'disabled' : ''}>${check}</button>
-          <div class="cuerpo"><div class="titulo">${esc(s.titulo)}</div><div class="meta">${s.estado !== 'pendiente' ? chipEstado(s.estado) : ''}${vs.texto ? `<span class="${vs.vencida ? 'rojo' : ''}">${esc(vs.texto)}</span>` : ''}</div></div></div>`;
-      }).join('')}</div>` : '<p class="nota-suave">Divide la tarea en partes: el medidor avanzará con cada una.</p>'}
-      <form class="agregar" data-form-sub hidden><input name="titulo" maxlength="200" placeholder="Nueva subtarea…" aria-label="Nueva subtarea"><button class="btn suave" type="submit">${ico('mas')}Agregar</button></form></div>
+      ${t.descripcion ? sec('descripcion', 'Descripción', `<p class="dt-texto">${esc(t.descripcion)}</p>`) : ''}
+      ${htmlResp}
+      ${sec('grupo', 'Grupo y proyecto', `<div class="grupo-filas dt-datos">
+        <div class="dt-dato"><span>Espacio</span><b class="punto${esp?.esPersonal ? ' p-personal' : ''}">${esc(nombreEsp || 'Sin espacio')}</b></div>
+        ${t.equipoId ? '<div class="dt-dato" data-equipo><span>Equipo</span><b>…</b></div>' : ''}
+        ${t.tareaPadreId ? `<a class="dt-dato dt-enlace" href="#tarea/${esc(t.tareaPadreId)}" data-madre><span>Parte de</span><b>la tarea madre</b>${ico('chev')}</a>` : ''}
+      </div>`)}
+      ${htmlTiempo}
+      ${htmlPasos}
+      ${htmlSub}
+      ${sec('dependencias', 'Dependencias', `<div class="dt-deps">${cargando('Revisando de qué depende…')}</div>`)}
+      ${sec('comentarios', `Comentarios${comentarios.length ? ` <span class="cuenta">${comentarios.length}</span>` : ''}`, `${comentarios.length ? `<div class="grupo-filas">${comentarios.map((c) => `<div class="comentario">${avatar(c.autor, c.autorNombre, true)}<div><b>${esc(c.autorNombre)}</b><span class="cuando">${esc(cuando(c.creadoEn))}</span>
+        ${c.tipo === 'devolucion' ? `<span class="estado e-esp">${ico('reloj')}Devuelta</span>` : ''}<p>${esc(c.texto)}</p></div></div>`).join('')}</div>` : '<p class="nota-suave">Sin comentarios todavía.</p>'}
+        ${acciones.has('comentar') ? `<form class="agregar" data-comentar><input name="texto" maxlength="5000" placeholder="Escribe un comentario…" aria-label="Escribe un comentario"><button class="btn suave" type="submit">${ico('enviar')}Enviar</button></form>` : ''}`)}
+      ${sec('evidencias', 'Evidencias', `<div class="vacio chico dt-evid">${ico('foto')}<p class="vacio-t">Todavía no se pueden adjuntar fotos ni archivos</p>
+        <p class="vacio-x">Llegará en una próxima versión. Por ahora, describe la prueba en un comentario.</p></div>`)}
+      <details class="dt-sec dt-historial" data-historial><summary><h2>Historial</h2><span class="dt-chev" aria-hidden="true">${ico('abajo')}</span></summary><div class="grupo-filas lista-historial">${cargando()}</div></details>
+    </div>
+  </article>`;
 
-    <div class="seccion"><div class="seccion-cab"><h2>Comentarios</h2></div>
-      ${comentarios.length ? `<div class="grupo-filas">${comentarios.map((c) => `<div class="comentario">${avatar(c.autor, c.autorNombre, true)}<div><b>${esc(c.autorNombre)}</b><span class="cuando">${esc(cuando(c.creadoEn))}</span>
-        ${c.tipo === 'devolucion' ? '<span class="estado e-esp">Devuelta</span>' : ''}<p>${esc(c.texto)}</p></div></div>`).join('')}</div>` : ''}
-      ${acciones.has('comentar') ? `<form class="agregar" data-comentar><input name="texto" maxlength="5000" placeholder="Escribe un comentario…" aria-label="Comentario"><button class="btn suave" type="submit">${ico('enviar')}Enviar</button></form>` : ''}</div>
+  // Volver: a donde estaba (Ahora, Tareas o el calendario)
+  cont.querySelector('[data-volver]').onclick = () => app.volver('tareas');
 
-    <details class="seccion historial" data-historial><summary><h2>Historial</h2></summary><div class="grupo-filas lista-historial">${cargando()}</div></details>
-
-    <div class="pie-acciones"></div>
-  </div>`;
-
-  // Botones fijos de abajo
-  const pie = cont.querySelector('.pie-acciones');
-  const puedeForzar = acciones.has('forzar');
+  // Acciones principales
+  const zona = cont.querySelector('.dt-acciones');
   if (cerrada) {
-    pie.innerHTML = `<span class="pista">${t.estado === 'completada' ? 'Terminada' : 'Cancelada'}.</span>${acciones.has('reabrir') ? '<button class="btn sec" data-reabrir>Reabrir</button>' : ''}`;
+    zona.innerHTML = `<span class="pista">${t.estado === 'completada' ? `${ico('check')}Terminada.` : 'Cancelada.'}</span>${acciones.has('reabrir') ? `<button class="btn sec" data-reabrir>${ico('refrescar')}Reabrir</button>` : ''}`;
   } else {
-    const listo = !total || pct === 100;
-    pie.innerHTML = `<span class="pista">${listo ? 'Todo listo. Ciérrala cuando lo confirmes.' : puedeForzar ? 'Puedes cerrarla antes del 100 % con un motivo.' : 'Se activa al llegar al 100 %'}</span>
-      ${acciones.has('trabajar') ? `<a class="btn-redondo" href="#ejecucion/${esc(t.id)}" aria-label="Comenzar: abrir En curso" title="Comenzar">${ico('play')}</a>` : ''}
-      ${acciones.has('cambiar_estado') ? `<button class="btn prim btn-terminar" data-terminar ${listo || puedeForzar ? '' : 'disabled'}>${ico('check')}Dar por terminada</button>` : ''}`;
+    const trabajando = t.estado === 'en_progreso';
+    const terminarPrim = listo && (trabajando || !acciones.has('trabajar'));
+    const pista = listo ? (total ? 'Todo listo. Ciérrala cuando lo confirmes.' : 'Ciérrala cuando la termines.')
+      : puedeForzar ? `Va en ${pct} %. Puedes cerrarla antes con un motivo.` : `Va en ${pct} %. «Dar por terminada» se activa al 100 %.`;
+    zona.innerHTML = `<span class="pista">${esc(pista)}</span>
+      ${acciones.has('trabajar') ? `<a class="btn ${terminarPrim ? 'sec' : 'prim'}" href="#ejecucion/${esc(t.id)}">${ico('play')}${trabajando ? 'Seguir' : 'Comenzar'}</a>` : ''}
+      ${acciones.has('cambiar_estado') ? `<button class="btn ${terminarPrim ? 'prim' : 'sec'} btn-terminar" data-terminar ${r.puedeTerminar ? '' : 'disabled'}>${ico('check')}Dar por terminada</button>` : ''}`;
+    if (!zona.querySelector('.btn')) zona.innerHTML = '<span class="pista">Solo sus responsables pueden trabajar en ella.</span>';
   }
 
   const recargar = async () => { await app.cambio(); await pintar(cont, app, id); };
@@ -93,38 +163,56 @@ export async function pintar(cont, app, id) {
     b.disabled = true;
     try { await fn(b); } catch (e) { app.aviso(e, 'error'); b.disabled = false; }
   };
-  pie.querySelector('[data-terminar]')?.addEventListener('click', accion(async () => {
-    const listo = !total || pct === 100;
-    let motivo = null;
-    if (!listo) { motivo = window.prompt(`Va en ${pct} %. ¿Por qué la das por terminada?`); if (!motivo?.trim()) throw new Error('Hace falta el motivo.'); }
-    if (t.requiereAprobacion) { await app.datos.solicitarAprobacion(t.id); app.aviso('Enviada para aprobación.'); }
+  const terminar = async (motivo) => {
+    if (t.requiereAprobacion) { await app.datos.solicitarAprobacion(t.id); app.aviso('Enviada para aprobación. Te avisarán si la aprueban o la devuelven.'); }
     else { await app.datos.cambiarEstado(t.id, 'completada', { version: t.version, motivo, forzar: !listo }); app.aviso('¡Terminada!'); }
     await recargar();
-  }));
-  pie.querySelector('[data-reabrir]')?.addEventListener('click', accion(async () => { await app.datos.cambiarEstado(t.id, 'en_progreso', { version: t.version }); await recargar(); }));
+  };
+  zona.querySelector('[data-terminar]')?.addEventListener('click', (ev) => {
+    if (listo) { accion(() => terminar(null))(ev); return; }
+    // Cerrar antes del 100 % es importante: se pide el motivo (queda en el historial).
+    pedirMotivo(app, { titulo: 'Cerrar antes de terminar', etiqueta: `Va en ${pct} %. ¿Por qué la das por terminada?`, nota: 'El motivo queda en el historial de la tarea.', boton: 'Dar por terminada', alEnviar: (m) => terminar(m).catch((e) => app.aviso(e, 'error')) });
+  });
+  zona.querySelector('[data-reabrir]')?.addEventListener('click', accion(async () => { await app.datos.cambiarEstado(t.id, 'en_progreso', { version: t.version }); app.aviso('Reabierta.'); await recargar(); }));
   cont.querySelectorAll('[data-paso]').forEach((b) => b.addEventListener('click', accion(async () => { await app.datos.marcarPaso(b.dataset.paso, b.dataset.hecho !== 'true'); await recargar(); })));
   cont.querySelectorAll('[data-sub]').forEach((b) => b.addEventListener('click', accion(async () => {
     await app.datos.cambiarEstado(b.dataset.sub, 'completada', { version: Number(b.dataset.version) || null });
+    app.aviso('Subtarea terminada.');
     await recargar();
   })));
   const fSub = cont.querySelector('[data-form-sub]');
-  cont.querySelector('[data-nueva-sub]')?.addEventListener('click', () => { fSub.hidden = false; fSub.titulo.focus(); });
-  fSub.onsubmit = async (ev) => {
+  if (fSub) fSub.onsubmit = async (ev) => {
     ev.preventDefault();
-    if (!fSub.titulo.value.trim()) return;
+    if (!fSub.titulo.value.trim()) { fSub.titulo.focus(); return; }
     try {
       await app.datos.crearTarea({ espacioId: t.espacioId, titulo: fSub.titulo.value, esPersonal: Boolean(esp?.esPersonal), datos: { tareaPadreId: t.id, categoria: t.categoria ?? undefined } });
+      app.aviso('Subtarea agregada.');
       await recargar();
     } catch (e) { app.aviso(e, 'error'); }
   };
   const fCom = cont.querySelector('[data-comentar]');
   if (fCom) fCom.onsubmit = async (ev) => {
     ev.preventDefault();
-    if (!fCom.texto.value.trim()) return;
+    if (!fCom.texto.value.trim()) { fCom.texto.focus(); return; }
     try { await app.datos.comentar(t.id, fCom.texto.value); await recargar(); } catch (e) { app.aviso(e, 'error'); }
   };
-  cont.querySelector('[data-asignar]')?.addEventListener('click', () => hojaAsignar(app, t, acciones, recargar));
-  cont.querySelector('[data-editar]')?.addEventListener('click', () => hojaEditar(app, t, recargar));
+
+  // Menú «⋯»: acciones secundarias en una hoja
+  cont.querySelector('[data-menu]')?.addEventListener('click', () => {
+    app.hoja(`<div class="hoja-cab"><h2>Más acciones</h2></div><div class="opciones">${menu.map(([k, titulo, sub, icono]) => `<button class="opcion" data-op="${k}"><span class="ico ic-tarea">${ico(icono)}</span><span><b>${esc(titulo)}</b><small>${esc(sub)}</small></span><span class="chev" aria-hidden="true">${ico('chev')}</span></button>`).join('')}</div>
+      <div class="hoja-pie"><button class="btn sec" data-cerrar-hoja>Cerrar</button></div>`, (h) => {
+      h.querySelectorAll('[data-op]').forEach((b) => {
+        b.onclick = () => {
+          const op = b.dataset.op;
+          if (op === 'editar') hojaEditar(app, t, recargar);
+          else if (op === 'asignar') hojaAsignar(app, t, acciones, recargar);
+          else if (op === 'subtarea') { app.cerrarHoja(); fSub.hidden = false; fSub.scrollIntoView({ block: 'center' }); fSub.titulo.focus(); }
+        };
+      });
+    });
+  });
+
+  // Historial (se lee al abrirlo)
   const hist = cont.querySelector('[data-historial]');
   hist.addEventListener('toggle', async () => {
     if (!hist.open || hist.dataset.listo) return;
@@ -135,7 +223,28 @@ export async function pintar(cont, app, id) {
       lista.innerHTML = h.length ? h.map((x) => `<div class="comentario">${avatar(x.actor, x.actorNombre, true)}<div><b>${esc(x.actorNombre)}</b><span class="cuando">${esc(cuando(x.cuando))}</span><p>${esc(describir(x))}</p></div></div>`).join('')
         : '<p class="nota-suave">Sin cambios registrados.</p>';
     } catch (e) { lista.innerHTML = `<p class="nota-suave">${esc(e.message)}</p>`; }
-  }, { once: false });
+  });
+
+  // Lo que se lee aparte: dependencias, equipo y tarea madre (si falla, se dice sin inventar nada)
+  const deps = cont.querySelector('.dt-deps');
+  try {
+    const b = await app.datos.bloqueosDe(t.id);
+    deps.innerHTML = b.length
+      ? `<p class="nota dt-nota-deps">${ico('candado')}Espera a que terminen:</p><div class="grupo-filas">${b.map((x) => {
+        const vx = textoVence(x.fechaLimite, null);
+        return `<div class="fila-c" data-ir="tarea/${esc(x.tareaId)}" tabindex="0" role="link"><div class="cuerpo"><div class="titulo">${esc(x.titulo)}</div>
+          <div class="meta">${chipEstado(x.estado)}${vx.texto ? `<span class="${vx.vencida ? 'rojo' : ''}">${esc(vx.texto)}</span>` : ''}</div></div><span class="chev" aria-hidden="true">${ico('chev')}</span></div>`;
+      }).join('')}</div>`
+      : '<p class="nota-suave">No depende de ninguna otra tarea pendiente.</p>';
+  } catch { deps.innerHTML = '<p class="nota-suave">No se pudo revisar ahora (sin conexión).</p>'; }
+  const eq = cont.querySelector('[data-equipo] b');
+  if (eq) {
+    try { eq.textContent = (await app.datos.equipos(t.espacioId)).find((x) => x.id === t.equipoId)?.nombre ?? 'Un equipo del grupo'; } catch { eq.textContent = 'Un equipo del grupo'; }
+  }
+  const madre = cont.querySelector('[data-madre] b');
+  if (madre) {
+    try { const m = await app.datos.tarea(t.tareaPadreId); if (m?.titulo) madre.textContent = m.titulo; } catch { /* se queda «la tarea madre» */ }
+  }
 }
 
 /** Una línea del historial en palabras sencillas. */
@@ -167,31 +276,46 @@ async function hojaAsignar(app, t, acciones, recargar) {
     <div class="hoja-pie"><button class="btn sec" type="button" data-cerrar-hoja>Cancelar</button><button class="btn prim" type="submit">Asignar</button></div></form>`, (h) => {
     h.querySelector('form').onsubmit = async (ev) => {
       ev.preventDefault();
-      try { await app.datos.asignar(t.id, 'persona', ev.target.persona.value, ev.target.papel.value); app.cerrarHoja(); await recargar(); } catch (e) { app.aviso(e, 'error'); }
+      try { await app.datos.asignar(t.id, 'persona', ev.target.persona.value, ev.target.papel.value); app.cerrarHoja(); app.aviso('Responsable agregado.'); await recargar(); } catch (e) { app.aviso(e, 'error'); }
     };
   });
 }
 
+/** Cambios a mandar al editar (solo lo que cambió). Sin pantalla: se prueba solo. */
+export function cambiosDeEdicion(t, estado, { titulo, descripcion }) {
+  const c = {};
+  if (titulo.trim() !== t.titulo) c.titulo = titulo.trim();
+  if ((descripcion.trim() || null) !== (t.descripcion ?? null)) c.descripcion = descripcion.trim() || null;
+  if ((estado.fecha || null) !== (t.fechaLimite ?? null)) c.fechaLimite = estado.fecha || null;
+  const hora = estado.fecha && estado.hora ? `${estado.hora}:00` : null;
+  if (hora !== (t.hora ? String(t.hora).slice(0, 8) : null)) c.hora = hora;
+  if (estado.prioridad !== t.prioridad) c.prioridad = estado.prioridad;
+  if ((estado.categoria || null) !== (t.categoria ?? null)) c.categoria = estado.categoria || null;
+  if (estado.duracion > 0 && estado.duracion !== t.duracionEstimadaMin) c.duracionEstimadaMin = estado.duracion;
+  return c;
+}
+
+/** Editar: solo se escriben el título y el detalle; lo demás son chips de un toque (como al crear). */
 function hojaEditar(app, t, recargar) {
-  app.hoja(`<div class="hoja-cab"><h2>Editar tarea</h2></div><form class="form-hoja">
-    <label class="campo"><span>Título</span><input name="titulo" value="${esc(t.titulo)}" maxlength="200" required></label>
-    <label class="campo"><span>Descripción</span><textarea name="descripcion" rows="3" maxlength="10000">${esc(t.descripcion ?? '')}</textarea></label>
-    <div class="dos-col"><label class="campo"><span>Fecha</span><input type="date" name="fechaLimite" value="${esc(t.fechaLimite ?? '')}"></label>
-      <label class="campo"><span>Hora</span><input type="time" name="hora" value="${esc(String(t.hora ?? '').slice(0, 5))}"></label></div>
-    <div class="dos-col"><label class="campo"><span>Prioridad</span><select name="prioridad">${Object.entries(PRIORIDAD_TEXTO).map(([k, [v]]) => `<option value="${k}" ${k === t.prioridad ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-      <label class="campo"><span>Categoría</span><select name="categoria"><option value="">Automática</option>${CATEGORIAS_COLOR.map(([k, v]) => `<option value="${k}" ${k === t.categoria ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
-    <div class="hoja-pie"><button class="btn sec" type="button" data-cerrar-hoja>Cancelar</button><button class="btn prim" type="submit">Guardar</button></div></form>`, (h) => {
-    h.querySelector('form').onsubmit = async (ev) => {
+  const estado = { fecha: t.fechaLimite ?? '', hora: String(t.hora ?? '').slice(0, 5), prioridad: t.prioridad ?? 'normal', categoria: t.categoria ?? '', duracion: t.duracionEstimadaMin ?? null };
+  app.hoja(`<div class="hoja-cab"><h2>Editar tarea</h2></div><form class="form-hoja cr" novalidate>
+    <label class="campo"><span>Título</span><input name="titulo" value="${esc(t.titulo)}" maxlength="200" required enterkeyhint="done"></label>
+    <label class="campo"><span>Detalle</span><textarea name="descripcion" rows="3" maxlength="10000">${esc(t.descripcion ?? '')}</textarea></label>
+    ${chipsFecha(estado.fecha)}
+    ${chipsHora(estado.hora, Boolean(estado.fecha))}
+    ${chipsPrioridad(estado.prioridad)}
+    ${chipsCategoria(estado.categoria, 'Categoría')}
+    ${chipsDuracion(estado.duracion)}
+    <p class="error" role="alert" hidden></p>
+    <div class="hoja-pie"><button class="btn sec" type="button" data-cerrar-hoja>Cancelar</button><button class="btn prim" type="submit">${ico('check')}Guardar</button></div></form>`, (h) => {
+    const f = h.querySelector('form');
+    enlazarChips(h, estado, (nombre) => { if (nombre === 'fecha') ajustarAFecha(h, estado); });
+    f.descripcion.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) f.requestSubmit(); });
+    f.onsubmit = async (ev) => {
       ev.preventDefault();
-      const f = ev.target;
-      const cambios = {};
-      if (f.titulo.value.trim() !== t.titulo) cambios.titulo = f.titulo.value.trim();
-      if ((f.descripcion.value || null) !== (t.descripcion ?? null)) cambios.descripcion = f.descripcion.value || null;
-      if ((f.fechaLimite.value || null) !== (t.fechaLimite ?? null)) cambios.fechaLimite = f.fechaLimite.value || null;
-      const hora = f.hora.value ? `${f.hora.value}:00` : null;
-      if (hora !== (t.hora ? String(t.hora).slice(0, 8) : null)) cambios.hora = f.fechaLimite.value ? hora : null;
-      if (f.prioridad.value !== t.prioridad) cambios.prioridad = f.prioridad.value;
-      if ((f.categoria.value || null) !== (t.categoria ?? null)) cambios.categoria = f.categoria.value || null;
+      const err = f.querySelector('.error');
+      if (!f.titulo.value.trim()) { err.textContent = 'El título no puede quedar vacío.'; err.hidden = false; f.titulo.focus(); return; }
+      const cambios = cambiosDeEdicion(t, estado, { titulo: f.titulo.value, descripcion: f.descripcion.value });
       if (!Object.keys(cambios).length) { app.cerrarHoja(); return; }
       try { await app.datos.editarTarea(t.id, t.version, cambios); app.cerrarHoja(); app.aviso('Guardado.'); await recargar(); } catch (e) { app.aviso(e, 'error'); if (e.code === 'PT409') { app.cerrarHoja(); await recargar(); } }
     };
